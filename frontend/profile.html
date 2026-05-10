@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Profile - CyberShield</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <header class="site-header">
+    <nav class="nav">
+      <a class="brand" href="detect.html"><span class="brand-mark">CS</span> CyberShield</a>
+      <div class="nav-links">
+        <a href="detect.html">Detection</a>
+        <a href="history.html">History</a>
+        <a href="social.html">Social Feed</a>
+        <a href="report.html">Reports</a>
+        <a href="profile.html">Profile</a>
+        <button onclick="logout()">Logout</button>
+      </div>
+    </nav>
+  </header>
+  <main class="page two-col">
+    <section class="panel">
+      <h1>User Profile</h1>
+      <div id="profileBox"></div>
+    </section>
+    <aside class="panel">
+      <h2>Edit Profile</h2>
+      <form id="profileForm" class="form">
+        <label>Name <input id="profileName" name="name" required></label>
+        <label>Email <input id="profileEmail" name="email" type="email" required></label>
+        <button class="btn secondary" type="submit">Save Profile</button>
+      </form>
+    </aside>
+  </main>
+  <script src="js/common.js"></script>
+  <script src="js/profile.js"></script>
+</body>
+</html>

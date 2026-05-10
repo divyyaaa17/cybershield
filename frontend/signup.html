@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Signup - CyberShield</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <header class="site-header">
+    <nav class="nav">
+      <a class="brand" href="index.html"><span class="brand-mark">CS</span> CyberShield</a>
+      <div class="nav-links">
+        <a href="index.html">Home</a>
+        <a href="about.html">About</a>
+        <a href="login.html">Login</a>
+      </div>
+    </nav>
+  </header>
+  <main class="page two-col">
+    <section class="panel">
+      <h1>Create Account</h1>
+      <form id="signupForm" class="form">
+        <input id="role" name="role" type="hidden" value="user">
+        <div class="role-options">
+          <button type="button" class="btn" data-role="user">Signup as User</button>
+          <button type="button" class="btn secondary" data-role="admin">Signup as Admin</button>
+        </div>
+        <label>Name <input name="name" required placeholder="Your name"></label>
+        <label>Email <input name="email" type="email" required placeholder="you@example.com"></label>
+        <label>Password <input name="password" type="password" required minlength="4" placeholder="Create password"></label>
+        <button class="btn" type="submit">Signup</button>
+      </form>
+    </section>
+    <aside class="panel">
+      <h2>CyberShield Accounts</h2>
+      <p>User accounts can detect messages, view history, generate reports, and edit profile details for project demonstration.</p>
+      <p>Admin accounts can view user activity, toxic logs, searched messages, and detection statistics.</p>
+    </aside>
+  </main>
+  <script src="js/common.js"></script>
+  <script src="js/auth.js"></script>
+</body>
+</html>

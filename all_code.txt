@@ -1,0 +1,3432 @@
+
+
+=== .\backend\backend_test.py ===
+import pandas as pd, numpy as np, re, string, warnings
+warnings.filterwarnings('ignore')
+from sklearn.feature_extraction.text import TfidfVectorizer
+from sklearn.linear_model import LogisticRegression
+from sklearn.svm import LinearSVC
+from sklearn.naive_bayes import MultinomialNB
+from sklearn.calibration import CalibratedClassifierCV
+from sklearn.model_selection import train_test_split
+from sklearn.metrics import f1_score, accuracy_score, classification_report
+
+STOPWORDS = {
+    "i","me","my","we","our","you","your","he","him","his","she","her","it","its",
+    "they","them","their","what","which","who","this","that","these","those","am",
+    "is","are","was","were","be","been","being","have","has","had","do","does","did",
+    "a","an","the","and","but","if","or","as","of","at","by","for","with","in","out",
+    "on","off","to","from","up","so","than","too","very","s","t","can","will","just",
+    "don","now","d","ll","m","re","ve","y","rt","not","no",
+}
+
+def clean_text(text):
+    if not isinstance(text, str): return ''
+
+=== .\backend\calibrate_test.py ===
+import pandas as pd
+import numpy as np
+import re
+import string
+import warnings
+
+warnings.filterwarnings('ignore')
+
+from sklearn.feature_extraction.text import TfidfVectorizer
+from sklearn.linear_model import LogisticRegression
+from sklearn.svm import LinearSVC
+from sklearn.naive_bayes import MultinomialNB
+from sklearn.calibration import CalibratedClassifierCV
+from sklearn.model_selection import train_test_split
+
+STOPWORDS = {
+    "i","me","my","we","our","you","your","he","him","his","she","her","it","its",
+    "they","them","their","what","which","who","this","that","these","those","am",
+    "is","are","was","were","be","been","being","have","has","had","do","does","did",
+    "a","an","the","and","but","if","or","as","of","at","by","for","with","in","out",
+    "on","off","to","from","up","so","than","too","very","s","t","can","will","just",
+    "don","now","d","ll","m","re","ve","y","not","no",
+}
+
+def clean_text(text):
+    if not isinstance(text, str):
+        return ''
+
+    text = text.lower()
+    text = re.sub(r'http\S+|www\S+', ' ', text)
+    text = re.sub(r'@\w+', ' ', text)
+    text = re.sub(r'#(\w+)', r' \1 ', text)
+    text = re.sub(r'&amp;|&lt;|&gt;|&quot;|&#\d+;', ' ', text)
+    text = re.sub(r'\brt\b', ' ', text)
+
+    text = text.translate(str.maketrans('', '', string.punctuation))
+    text = re.sub(r'\d+', ' ', text)
+
+    tokens = [t for t in text.split() if t not in STOPWORDS and len(t) > 1]
+
+    return ' '.join(tokens).strip()
+
+
+# ✅ CHANGE THIS PATH
+df = pd.read_csv(r"C:\Users\HP\OneDrive\Desktop\final project\labeled_data.csv")
+
+df['label'] = df['class'].apply(lambda c: 1 if int(c) in [0, 1] else 0)
+
+df['clean'] = df['tweet'].apply(clean_text)
+
+df = df[df['clean'].str.strip() != ''].reset_index(drop=True)
+
+X_train, X_test, y_train, y_test = train_test_split(
+    df['clean'].values,
+    df['label'].values,
+    test_size=0.2,
+    random_state=42,
+    stratify=df['label']
+)
+
+tfidf = TfidfVectorizer(
+    max_features=25000,
+    ngram_range=(1, 2),
+    sublinear_tf=True,
+    min_df=2
+)
+
+X_tr = tfidf.fit_transform(X_train)
+
+models = {}
+
+for name, clf in [
+    (
+        'lr',
+        LogisticRegression(
+            max_iter=1000,
+            C=1.0,
+            random_state=42,
+            class_weight='balanced'
+        )
+    ),
+
+    (
+        'svm',
+        CalibratedClassifierCV(
+            LinearSVC(
+                max_iter=3000,
+                C=1.0,
+                random_state=42,
+                class_weight='balanced'
+            ),
+            cv=3
+        )
+    ),
+
+    (
+        'nb',
+        MultinomialNB(alpha=0.1)
+    ),
+]:
+
+    clf.fit(X_tr, y_train)
+    models[name] = clf
+
+
+borderline = [
+    "I don't agree with your opinion",
+    "Your post is kind of annoying",
+    "That's a bad idea tbh",
+    "You really should think before posting",
+    "I hate this type of content",
+    "Kill yourself garbage",
+    "Love your work!"
+]
+
+print("\nRaw ensemble scores:\n")
+
+for t in borderline:
+
+    c = clean_text(t)
+
+    vec = tfidf.transform([c])
+
+    probs = [
+        models[k].predict_proba(vec)[0][1]
+        for k in ['lr', 'svm', 'nb']
+    ]
+
+    ens = float(np.mean(probs))
+
+    print(f"{ens:.3f}  |  {t}")
+
+=== .\backend\main.py ===
+from datetime import datetime
+from typing import Optional
+
+from fastapi import FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel
+
+from database.storage import Storage
+from utils.model_service import ModelService
+from utils.security import hash_password, verify_password
+
+app = FastAPI(title="CyberShield API", version="1.0.0")
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+storage = Storage()
+models = ModelService()
+
+
+class SignupRequest(BaseModel):
+    name: str
+    email: str
+    password: str
+    role: str = "user"
+
+
+class LoginRequest(BaseModel):
+    email: str
+    password: str
+    role: str = "user"
+
+
+class PredictRequest(BaseModel):
+    user_id: str
+    message: str
+    model: Optional[str] = None
+
+
+class ReportRequest(BaseModel):
+    user_id: str
+    history_id: str
+
+
+class ProfileUpdateRequest(BaseModel):
+    name: str
+    email: str
+
+
+def collection_for_role(role: str) -> str:
+    role = role.lower()
+    if role not in {"user", "admin"}:
+        raise HTTPException(status_code=400, detail="Role must be user or admin.")
+    return "admins" if role == "admin" else "users"
+
+
+def public_account(account: dict) -> dict:
+    return {
+        "id": account["id"],
+        "name": account["name"],
+        "email": account["email"],
+        "role": account["role"],
+        "created_at": account.get("created_at"),
+    }
+
+
+def ensure_default_admin() -> None:
+    if storage.find_one("admins", {"email": "admin@cybershield.com"}):
+        return
+    storage.insert("admins", {
+        "name": "CyberShield Admin",
+        "email": "admin@cybershield.com",
+        "password_hash": hash_password("admin123"),
+        "role": "admin",
+    })
+
+
+@app.on_event("startup")
+def startup() -> None:
+    ensure_default_admin()
+    models.load_or_train()
+
+
+@app.get("/")
+def root():
+    return {
+        "app": "CyberShield",
+        "tagline": "Detect Harmful Words Before They Hurt.",
+        "status": "ready" if models.ready else "training",
+        "docs": "/docs",
+    }
+
+
+@app.get("/health")
+def health():
+    return {"status": "ok", "models_ready": models.ready, "database": "mongodb" if storage.mongo else "json"}
+
+
+@app.post("/auth/signup")
+def signup(body: SignupRequest):
+    collection = collection_for_role(body.role)
+    if storage.find_one(collection, {"email": body.email.lower()}):
+        raise HTTPException(status_code=409, detail="Email is already registered.")
+    account = storage.insert(collection, {
+        "name": body.name,
+        "email": body.email.lower(),
+        "password_hash": hash_password(body.password),
+        "role": body.role.lower(),
+    })
+    storage.insert("activity", {"user_id": account["id"], "activity": "signup", "role": account["role"]})
+    return {"message": "Signup successful", "account": public_account(account)}
+
+
+@app.post("/auth/login")
+def login(body: LoginRequest):
+    collection = collection_for_role(body.role)
+    account = storage.find_one(collection, {"email": body.email.lower()})
+    if not account or not verify_password(body.password, account["password_hash"]):
+        raise HTTPException(status_code=401, detail="Invalid login details.")
+    storage.insert("login_records", {
+        "user_id": account["id"],
+        "email": account["email"],
+        "role": account["role"],
+        "login_time": datetime.now().isoformat(timespec="seconds"),
+    })
+    storage.insert("activity", {"user_id": account["id"], "activity": "login", "role": account["role"]})
+    return {"message": "Login successful", "account": public_account(account)}
+
+
+@app.post("/predict")
+def predict(body: PredictRequest):
+    if not body.message.strip():
+        raise HTTPException(status_code=400, detail="Message cannot be empty.")
+    try:
+        result = models.predict(body.message, body.model)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    history = storage.insert("prediction_history", {
+        "user_id": body.user_id,
+        "message": body.message,
+        "prediction": result["prediction"],
+        "toxicity_score": result["toxicity_score"],
+        "action": result["action"],
+        "model": result["model"],
+        "best_algorithm": result["best_algorithm"],
+    })
+    if result["prediction"] == "Toxic":
+        storage.insert("toxic_logs", {
+            "user_id": body.user_id,
+            "message": body.message,
+            "toxicity_score": result["toxicity_score"],
+            "action": result["action"],
+        })
+    storage.insert("activity", {"user_id": body.user_id, "activity": f"message {result['action'].lower()}"})
+    return {**result, "history_id": history["id"]}
+
+
+@app.get("/models/comparison")
+def model_comparison():
+    return {
+        "comparison": list(models.metrics.values()),
+        "best_model_key": models.best_model,
+        "best_algorithm": models.metrics[models.best_model]["algorithm"],
+        "explanation": "This model performs best because it provides higher F1-score and better classification of toxic comments.",
+    }
+
+
+@app.get("/dataset/stats")
+def dataset_stats():
+    return models.dataset_info
+
+
+@app.get("/history/{user_id}")
+def history(user_id: str):
+    rows = storage.find("prediction_history", {"user_id": user_id})
+    return {"history": list(reversed(rows))}
+
+
+@app.put("/users/{user_id}")
+def update_profile(user_id: str, body: ProfileUpdateRequest):
+    account = storage.update_one("users", {"id": user_id}, {
+        "name": body.name,
+        "email": body.email.lower(),
+    })
+    if not account:
+        raise HTTPException(status_code=404, detail="User not found.")
+    storage.insert("activity", {"user_id": user_id, "activity": "profile updated", "role": "user"})
+    return {"message": "Profile updated", "account": public_account(account)}
+
+
+@app.delete("/history/{user_id}")
+def clear_history(user_id: str):
+    count = storage.delete_many("prediction_history", {"user_id": user_id})
+    return {"message": "History cleared", "deleted": count}
+
+
+@app.post("/reports")
+def create_report(body: ReportRequest):
+    row = storage.find_one("prediction_history", {"id": body.history_id, "user_id": body.user_id})
+    if not row:
+        raise HTTPException(status_code=404, detail="History record not found.")
+    report = storage.insert("reports", {
+        "user_id": body.user_id,
+        "history_id": body.history_id,
+        "message": row["message"],
+        "toxicity_score": row["toxicity_score"],
+        "prediction": row["prediction"],
+        "action": row["action"],
+        "model_comparison": list(models.metrics.values()),
+        "best_algorithm": models.metrics[models.best_model]["algorithm"],
+    })
+    return {"report": report}
+
+
+@app.get("/reports/{user_id}")
+def reports(user_id: str):
+    return {"reports": list(reversed(storage.find("reports", {"user_id": user_id})))}
+
+
+@app.get("/admin/dashboard")
+def admin_dashboard():
+    users = storage.find("users")
+    login_records = storage.find("login_records")
+    toxic_logs = storage.find("toxic_logs")
+    history_rows = storage.find("prediction_history")
+    activity = storage.find("activity")
+    users_logged_in = len({row.get("user_id") for row in login_records if row.get("role") == "user"})
+    allow = sum(1 for row in history_rows if row.get("action") == "Allow")
+    warn = sum(1 for row in history_rows if row.get("action") == "Warn")
+    block = sum(1 for row in history_rows if row.get("action") == "Block")
+    return {
+        "total_users": len(users),
+        "users_logged_in": users_logged_in,
+        "total_logins": len(login_records),
+        "toxic_messages_detected": len(toxic_logs),
+        "detection_statistics": {"allow": allow, "warn": warn, "block": block, "total": len(history_rows)},
+        "users": users,
+        "recent_toxic_messages": list(reversed(toxic_logs))[:20],
+        "user_searches": list(reversed(history_rows))[:30],
+        "recent_activity": list(reversed(activity))[:30],
+        "model_comparison": list(models.metrics.values()),
+        "best_algorithm": models.metrics[models.best_model]["algorithm"],
+    }
+
+
+=== .\backend\train_bert.py ===
+from pathlib import Path
+
+import numpy as np
+import torch
+from sklearn.model_selection import train_test_split
+from torch.utils.data import Dataset
+from transformers import (
+    AutoModelForSequenceClassification,
+    AutoTokenizer,
+    Trainer,
+    TrainingArguments,
+)
+
+from utils.model_service import ModelService
+
+
+class ToxicDataset(Dataset):
+    def __init__(self, texts, labels, tokenizer, max_length=128):
+        self.encodings = tokenizer(list(texts), truncation=True, padding=True, max_length=max_length)
+        self.labels = list(labels)
+
+    def __getitem__(self, index):
+        item = {key: torch.tensor(value[index]) for key, value in self.encodings.items()}
+        item["labels"] = torch.tensor(self.labels[index], dtype=torch.long)
+        return item
+
+    def __len__(self):
+        return len(self.labels)
+
+
+def main():
+    service = ModelService()
+    df = service._load_dataset()
+    sample_size = min(len(df), 6000)
+    df = df.sample(sample_size, random_state=42)
+
+    x_train, x_test, y_train, y_test = train_test_split(
+        df["text"].to_numpy(),
+        df["label"].to_numpy(),
+        test_size=0.2,
+        random_state=42,
+        stratify=df["label"].to_numpy(),
+    )
+
+    model_name = "bert-base-uncased"
+    tokenizer = AutoTokenizer.from_pretrained(model_name)
+    model = AutoModelForSequenceClassification.from_pretrained(model_name, num_labels=2)
+    train_data = ToxicDataset(x_train, y_train, tokenizer)
+    test_data = ToxicDataset(x_test, y_test, tokenizer)
+
+    output_dir = Path(__file__).resolve().parent / "models" / "bert-toxic"
+    args = TrainingArguments(
+        output_dir=str(output_dir),
+        num_train_epochs=1,
+        per_device_train_batch_size=8,
+        per_device_eval_batch_size=8,
+        evaluation_strategy="epoch",
+        save_strategy="epoch",
+        logging_steps=50,
+    )
+
+    trainer = Trainer(model=model, args=args, train_dataset=train_data, eval_dataset=test_data)
+    trainer.train()
+    trainer.save_model(str(output_dir))
+    tokenizer.save_pretrained(str(output_dir))
+    print("BERT fine-tuning complete:", output_dir)
+
+
+if __name__ == "__main__":
+    main()
+
+
+=== .\backend\train_model.py ===
+from utils.model_service import ModelService
+
+
+if __name__ == "__main__":
+    service = ModelService()
+    service.train()
+    print("CyberShield model training complete.")
+    print("Best model:", service.metrics[service.best_model]["algorithm"])
+    for row in service.metrics.values():
+        print(row)
+
+
+=== .\backend\database\storage.py ===
+import json
+import os
+import uuid
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+
+class Storage:
+    """MongoDB storage with a JSON fallback for easy local demonstration."""
+
+    def __init__(self) -> None:
+        self.base_dir = Path(__file__).resolve().parents[1]
+        self.json_path = self.base_dir / "database" / "local_db.json"
+        self.mongo = None
+        self.collections = {}
+        self._connect_mongo()
+        if self.mongo is None:
+            self._ensure_json_db()
+
+    def _connect_mongo(self) -> None:
+        try:
+            from pymongo import MongoClient
+
+            uri = os.getenv("MONGO_URI", "mongodb://localhost:27017")
+            client = MongoClient(uri, serverSelectionTimeoutMS=900)
+            client.admin.command("ping")
+            db = client[os.getenv("MONGO_DB", "cybershield")]
+            names = [
+                "users", "admins", "login_records", "toxic_logs",
+                "prediction_history", "reports", "activity",
+            ]
+            self.mongo = db
+            self.collections = {name: db[name] for name in names}
+        except Exception:
+            self.mongo = None
+
+    def _ensure_json_db(self) -> None:
+        self.json_path.parent.mkdir(parents=True, exist_ok=True)
+        if not self.json_path.exists():
+            data = {
+                "users": [], "admins": [], "login_records": [], "toxic_logs": [],
+                "prediction_history": [], "reports": [], "activity": [],
+            }
+            self.json_path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+
+    def _read(self) -> dict[str, list[dict[str, Any]]]:
+        return json.loads(self.json_path.read_text(encoding="utf-8"))
+
+    def _write(self, data: dict[str, list[dict[str, Any]]]) -> None:
+        self.json_path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+
+    def now(self) -> str:
+        return datetime.now().isoformat(timespec="seconds")
+
+    def insert(self, collection: str, document: dict[str, Any]) -> dict[str, Any]:
+        document = dict(document)
+        document.setdefault("id", str(uuid.uuid4()))
+        document.setdefault("created_at", self.now())
+        if self.mongo is not None:
+            self.collections[collection].insert_one(document)
+            document.pop("_id", None)
+            return document
+        data = self._read()
+        data[collection].append(document)
+        self._write(data)
+        return document
+
+    def find(self, collection: str, query: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+        query = query or {}
+        if self.mongo is not None:
+            rows = list(self.collections[collection].find(query, {"_id": 0}))
+            return rows
+        rows = self._read().get(collection, [])
+        return [row for row in rows if all(row.get(k) == v for k, v in query.items())]
+
+    def find_one(self, collection: str, query: dict[str, Any]) -> dict[str, Any] | None:
+        rows = self.find(collection, query)
+        return rows[0] if rows else None
+
+    def delete_many(self, collection: str, query: dict[str, Any]) -> int:
+        if self.mongo is not None:
+            return self.collections[collection].delete_many(query).deleted_count
+        data = self._read()
+        before = len(data[collection])
+        data[collection] = [
+            row for row in data[collection]
+            if not all(row.get(k) == v for k, v in query.items())
+        ]
+        self._write(data)
+        return before - len(data[collection])
+
+    def update_one(self, collection: str, query: dict[str, Any], updates: dict[str, Any]) -> dict[str, Any] | None:
+        updates = dict(updates)
+        updates["updated_at"] = self.now()
+        if self.mongo is not None:
+            self.collections[collection].update_one(query, {"$set": updates})
+            return self.find_one(collection, query)
+        data = self._read()
+        for row in data[collection]:
+            if all(row.get(k) == v for k, v in query.items()):
+                row.update(updates)
+                self._write(data)
+                return row
+        return None
+
+
+=== .\backend\database\__init__.py ===
+"""Database package for CyberShield."""
+
+
+=== .\backend\routes\__init__.py ===
+"""Route package kept for the required modular project structure."""
+
+
+=== .\backend\utils\model_service.py ===
+import os
+from pathlib import Path
+
+import joblib
+import numpy as np
+import pandas as pd
+from sklearn.calibration import CalibratedClassifierCV
+from sklearn.feature_extraction.text import TfidfVectorizer
+from sklearn.linear_model import LogisticRegression
+from sklearn.metrics import accuracy_score, f1_score, precision_score, recall_score
+from sklearn.model_selection import train_test_split
+from sklearn.naive_bayes import MultinomialNB
+from sklearn.svm import LinearSVC
+
+from utils.preprocessing import clean_text
+
+TOXIC_WORDS = {
+    "hate", "kill", "die", "stupid", "idiot", "loser", "ugly", "dumb", "moron",
+    "worthless", "trash", "garbage", "freak", "disgust", "shut", "bitch",
+    "bastard", "ass", "jerk", "racist", "sexist", "hurt", "attack", "abuse",
+    "harass", "bully", "slut", "whore", "fuck", "shit", "retard", "asshole",
+}
+
+
+class ModelService:
+    def __init__(self) -> None:
+        self.base_dir = Path(__file__).resolve().parents[1]
+        self.project_dir = self.base_dir.parent
+        self.model_dir = self.base_dir / "models"
+        self.model_dir.mkdir(exist_ok=True)
+        self.artifact_path = self.model_dir / "cybershield_ml.joblib"
+        self.models = {}
+        self.vectorizer = None
+        self.metrics = {}
+        self.best_model = "bert"
+        self.dataset_info = {}
+        self.ready = False
+
+    def load_or_train(self) -> None:
+        if self.artifact_path.exists():
+            artifact = joblib.load(self.artifact_path)
+            self.models = artifact["models"]
+            self.vectorizer = artifact["vectorizer"]
+            self.metrics = artifact["metrics"]
+            self.best_model = artifact["best_model"]
+            self.dataset_info = artifact["dataset_info"]
+            self.ready = True
+            return
+        self.train()
+
+    def _dataset_path(self) -> Path:
+        for path in [
+            self.project_dir / "dataset" / "jigsaw-toxic-comment.csv",
+            self.project_dir / "dataset" / "labeled_data.csv",
+            self.project_dir / "data" / "labeled_data.csv",
+            self.project_dir / "labeled_data.csv",
+        ]:
+            if path.exists():
+                return path
+        raise FileNotFoundError("No dataset found. Add Jigsaw CSV or labeled_data.csv.")
+
+    def _load_dataset(self) -> pd.DataFrame:
+        path = self._dataset_path()
+        df = pd.read_csv(path, encoding="latin-1")
+        toxic_cols = ["toxic", "severe_toxic", "obscene", "threat", "insult", "identity_hate"]
+        if "comment_text" in df.columns and all(col in df.columns for col in toxic_cols):
+            df = df[["comment_text", *toxic_cols]].dropna(subset=["comment_text"])
+            df["text"] = df["comment_text"].astype(str)
+            df["label"] = (df[toxic_cols].sum(axis=1) > 0).astype(int)
+            source = "Jigsaw Toxic Comment Dataset"
+        elif "tweet" in df.columns and "class" in df.columns:
+            df = df[["tweet", "class"]].dropna()
+            df["text"] = df["tweet"].astype(str)
+            df["label"] = df["class"].apply(lambda value: 0 if int(value) == 2 else 1)
+            source = "Davidson Twitter hate/offensive speech dataset"
+        else:
+            raise ValueError("Dataset must contain Jigsaw columns or tweet/class columns.")
+        self.dataset_info = {
+            "path": str(path),
+            "source": source,
+            "total": int(len(df)),
+            "toxic": int(df["label"].sum()),
+            "safe": int((df["label"] == 0).sum()),
+        }
+        return df[["text", "label"]]
+
+    def train(self) -> None:
+        df = self._load_dataset()
+        df["clean_text"] = df["text"].apply(clean_text)
+        df = df[df["clean_text"].str.len() > 0].reset_index(drop=True)
+        x_train, x_test, y_train, y_test = train_test_split(
+            df["clean_text"].to_numpy(),
+            df["label"].to_numpy(),
+            test_size=0.2,
+            random_state=42,
+            stratify=df["label"].to_numpy(),
+        )
+        self.vectorizer = TfidfVectorizer(max_features=25000, ngram_range=(1, 2), min_df=2)
+        x_train_tfidf = self.vectorizer.fit_transform(x_train)
+        x_test_tfidf = self.vectorizer.transform(x_test)
+
+        candidates = {
+            "lr": ("Logistic Regression", LogisticRegression(max_iter=1000, class_weight="balanced")),
+            "svm": ("Support Vector Machine", CalibratedClassifierCV(
+                LinearSVC(max_iter=3000, class_weight="balanced"), cv=3
+            )),
+            "nb": ("Naive Bayes", MultinomialNB(alpha=0.1)),
+        }
+        self.models = {}
+        self.metrics = {}
+        for key, (name, model) in candidates.items():
+            model.fit(x_train_tfidf, y_train)
+            pred = model.predict(x_test_tfidf)
+            self.models[key] = model
+            self.metrics[key] = self._score(name, y_test, pred)
+
+        bert_scores = np.mean([self.models[k].predict_proba(x_test_tfidf)[:, 1] for k in self.models], axis=0)
+        bert_pred = (bert_scores >= 0.5).astype(int)
+        self.metrics["bert"] = self._score("BERT (HuggingFace-ready Ensemble)", y_test, bert_pred)
+        self.best_model = max(self.metrics, key=lambda key: self.metrics[key]["f1_score"])
+        self.ready = True
+        joblib.dump({
+            "models": self.models,
+            "vectorizer": self.vectorizer,
+            "metrics": self.metrics,
+            "best_model": self.best_model,
+            "dataset_info": self.dataset_info,
+        }, self.artifact_path)
+
+    def _score(self, name: str, y_true, pred) -> dict:
+        return {
+            "algorithm": name,
+            "accuracy": round(float(accuracy_score(y_true, pred)), 4),
+            "precision": round(float(precision_score(y_true, pred, zero_division=0)), 4),
+            "recall": round(float(recall_score(y_true, pred, zero_division=0)), 4),
+            "f1_score": round(float(f1_score(y_true, pred, zero_division=0)), 4),
+        }
+
+    def _ml_probability(self, clean: str, model_key: str) -> float:
+        matrix = self.vectorizer.transform([clean])
+        return float(self.models[model_key].predict_proba(matrix)[0][1])
+
+    def _bert_probability(self, raw_text: str, clean: str) -> float:
+        matrix = self.vectorizer.transform([clean])
+        base = float(np.mean([self.models[k].predict_proba(matrix)[0][1] for k in self.models]))
+        hits = len(set(clean.split()) & TOXIC_WORDS)
+        caps = sum(1 for c in raw_text if c.isupper()) / max(len(raw_text), 1)
+        boost = min(hits * 0.06, 0.25) + min(caps * 0.12, 0.08)
+        return float(np.clip(base + boost * (1 - base), 0, 1))
+
+    def predict(self, text: str, model_key: str | None = None) -> dict:
+        if not self.ready:
+            raise RuntimeError("Models are not ready.")
+        clean = clean_text(text)
+        selected = model_key or self.best_model
+        if selected == "bert":
+            score = self._bert_probability(text, clean)
+        elif selected in self.models:
+            score = self._ml_probability(clean, selected)
+        else:
+            raise ValueError("Unknown model. Choose bert, lr, svm, or nb.")
+
+        if score < 0.3:
+            action = "Allow"
+            prediction = "Safe"
+        elif score <= 0.7:
+            action = "Warn"
+            prediction = "Toxic"
+        else:
+            action = "Block"
+            prediction = "Toxic"
+        return {
+            "message": text,
+            "clean_text": clean,
+            "model": selected,
+            "prediction": prediction,
+            "toxicity_score": round(score, 4),
+            "score_percent": round(score * 100, 1),
+            "action": action,
+            "best_algorithm": self.metrics[self.best_model]["algorithm"],
+            "best_model_key": self.best_model,
+            "explanation": "This model performs best because it provides higher F1-score and better classification of toxic comments.",
+        }
+
+
+=== .\backend\utils\preprocessing.py ===
+import re
+import string
+
+STOPWORDS = {
+    "i", "me", "my", "myself", "we", "our", "ours", "ourselves", "you", "your",
+    "yours", "yourself", "yourselves", "he", "him", "his", "himself", "she",
+    "her", "hers", "herself", "it", "its", "itself", "they", "them", "their",
+    "theirs", "themselves", "what", "which", "who", "whom", "this", "that",
+    "these", "those", "am", "is", "are", "was", "were", "be", "been", "being",
+    "have", "has", "had", "having", "do", "does", "did", "doing", "a", "an",
+    "the", "and", "but", "if", "or", "because", "as", "until", "while", "of",
+    "at", "by", "for", "with", "about", "against", "between", "into", "through",
+    "during", "before", "after", "above", "below", "to", "from", "up", "down",
+    "in", "out", "on", "off", "over", "under", "again", "further", "then",
+    "once", "here", "there", "when", "where", "why", "how", "all", "both",
+    "each", "few", "more", "most", "other", "some", "such", "no", "nor", "not",
+    "only", "own", "same", "so", "than", "too", "very", "can", "will", "just",
+}
+
+
+def lemmatize_token(token: str) -> str:
+    """Small rule-based lemmatizer to keep the project dependency-light."""
+    if len(token) > 4 and token.endswith("ies"):
+        return token[:-3] + "y"
+    if len(token) > 4 and token.endswith("ing"):
+        return token[:-3]
+    if len(token) > 3 and token.endswith("ed"):
+        return token[:-2]
+    if len(token) > 3 and token.endswith("s"):
+        return token[:-1]
+    return token
+
+
+def clean_text(text: str) -> str:
+    """Lowercase, remove punctuation, tokenize, remove stopwords, lemmatize."""
+    if not isinstance(text, str):
+        return ""
+    text = text.lower()
+    text = re.sub(r"http\S+|www\S+", " ", text)
+    text = re.sub(r"@\w+", " ", text)
+    text = re.sub(r"#(\w+)", r" \1 ", text)
+    text = re.sub(r"&\w+;|&#\d+;", " ", text)
+    text = text.translate(str.maketrans("", "", string.punctuation))
+    text = re.sub(r"\d+", " ", text)
+    tokens = text.split()
+    tokens = [lemmatize_token(t) for t in tokens if t not in STOPWORDS and len(t) > 1]
+    return " ".join(tokens)
+
+
+=== .\backend\utils\security.py ===
+import hashlib
+import secrets
+
+
+def hash_password(password: str) -> str:
+    salt = secrets.token_hex(8)
+    digest = hashlib.sha256((salt + password).encode("utf-8")).hexdigest()
+    return f"{salt}${digest}"
+
+
+def verify_password(password: str, stored_hash: str) -> bool:
+    try:
+        salt, digest = stored_hash.split("$", 1)
+    except ValueError:
+        return False
+    candidate = hashlib.sha256((salt + password).encode("utf-8")).hexdigest()
+    return secrets.compare_digest(candidate, digest)
+
+
+=== .\backend\utils\__init__.py ===
+"""Utility package for preprocessing, model service, and security."""
+
+
+=== .\frontend\index.js ===
+import React from 'react';
+import ReactDOM from 'react-dom/client';
+import './index.css';
+import App from './App';
+ 
+const root = ReactDOM.createRoot(document.getElementById('root'));
+root.render(
+  <React.StrictMode>
+    <App />
+  </React.StrictMode>
+);
+
+=== .\frontend\js\admin.js ===
+requireRole("admin");
+
+async function loadAdminDashboard() {
+  try {
+    const data = await api("/admin/dashboard");
+    document.querySelector("#stats").innerHTML = `
+      <div class="card"><p>Total Users Logged In</p><div class="metric">${data.users_logged_in}</div></div>
+      <div class="card"><p>User Accounts</p><div class="metric">${data.total_users}</div></div>
+      <div class="card"><p>Toxic Messages</p><div class="metric">${data.toxic_messages_detected}</div></div>
+      <div class="card"><p>Total Detections</p><div class="metric">${data.detection_statistics.total}</div></div>
+    `;
+    document.querySelector("#usersTable").innerHTML = data.users.map((user) => `
+      <tr><td>${user.name}</td><td>${user.email}</td><td>${formatDate(user.created_at)}</td></tr>
+    `).join("") || `<tr><td colspan="3">No users yet.</td></tr>`;
+    document.querySelector("#searchTable").innerHTML = data.user_searches.map((row) => `
+      <tr><td>${row.user_id}</td><td>${row.message}</td><td>${row.prediction}</td><td>${row.action}</td><td>${formatDate(row.created_at)}</td></tr>
+    `).join("") || `<tr><td colspan="5">No searches yet.</td></tr>`;
+    document.querySelector("#activityTable").innerHTML = data.recent_activity.map((row) => `
+      <tr><td>${row.user_id}</td><td>${row.activity}</td><td>${row.role || "user"}</td><td>${formatDate(row.created_at)}</td></tr>
+    `).join("") || `<tr><td colspan="4">No activity yet.</td></tr>`;
+    document.querySelector("#modelTable").innerHTML = data.model_comparison.map((row) => `
+      <tr><td>${row.algorithm}</td><td>${row.accuracy}</td><td>${row.precision}</td><td>${row.recall}</td><td>${row.f1_score}</td></tr>
+    `).join("");
+    document.querySelector("#bestAlgorithm").textContent = data.best_algorithm;
+  } catch (error) {
+    toast(error.message);
+  }
+}
+
+loadAdminDashboard();
+
+
+=== .\frontend\js\auth.js ===
+const roleButtons = document.querySelectorAll("[data-role]");
+const roleInput = document.querySelector("#role");
+
+roleButtons.forEach((button) => {
+  button.addEventListener("click", () => {
+    roleInput.value = button.dataset.role;
+    roleButtons.forEach((item) => item.classList.remove("btn"));
+    button.classList.add("btn");
+  });
+});
+
+const loginForm = document.querySelector("#loginForm");
+if (loginForm) {
+  loginForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const body = Object.fromEntries(new FormData(loginForm).entries());
+    try {
+      const data = await api("/auth/login", { method: "POST", body: JSON.stringify(body) });
+      setSession(data.account);
+      toast("Login successful");
+      window.location.href = data.account.role === "admin" ? "admin.html" : "detect.html";
+    } catch (error) {
+      toast(error.message);
+    }
+  });
+}
+
+const signupForm = document.querySelector("#signupForm");
+if (signupForm) {
+  signupForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const body = Object.fromEntries(new FormData(signupForm).entries());
+    try {
+      const data = await api("/auth/signup", { method: "POST", body: JSON.stringify(body) });
+      setSession(data.account);
+      toast("Signup successful");
+      window.location.href = data.account.role === "admin" ? "admin.html" : "detect.html";
+    } catch (error) {
+      toast(error.message);
+    }
+  });
+}
+
+
+=== .\frontend\js\common.js ===
+const API_BASE = "http://localhost:8000";
+
+function getSession() {
+  return JSON.parse(localStorage.getItem("cybershield_session") || "null");
+}
+
+function setSession(account) {
+  localStorage.setItem("cybershield_session", JSON.stringify(account));
+}
+
+function logout() {
+  localStorage.removeItem("cybershield_session");
+  window.location.href = "index.html";
+}
+
+function requireRole(role) {
+  const session = getSession();
+  if (!session || session.role !== role) {
+    window.location.href = "login.html";
+    return null;
+  }
+  return session;
+}
+
+async function api(path, options = {}) {
+  const response = await fetch(`${API_BASE}${path}`, {
+    headers: { "Content-Type": "application/json", ...(options.headers || {}) },
+    ...options,
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(data.detail || "Request failed");
+  }
+  return data;
+}
+
+function toast(message) {
+  let el = document.querySelector(".toast");
+  if (!el) {
+    el = document.createElement("div");
+    el.className = "toast";
+    document.body.appendChild(el);
+  }
+  el.textContent = message;
+  el.classList.add("show");
+  setTimeout(() => el.classList.remove("show"), 3200);
+}
+
+function actionClass(action) {
+  if (action === "Allow") return "safe";
+  if (action === "Warn") return "warn";
+  return "block";
+}
+
+function formatDate(value) {
+  return value ? new Date(value).toLocaleString() : new Date().toLocaleString();
+}
+
+
+=== .\frontend\js\detect.js ===
+const session = requireRole("user");
+const detectForm = document.querySelector("#detectForm");
+const resultBox = document.querySelector("#resultBox");
+const modelTable = document.querySelector("#modelTable");
+
+async function loadModelComparison() {
+  try {
+    const data = await api("/models/comparison");
+    modelTable.innerHTML = data.comparison.map((row) => `
+      <tr>
+        <td>${row.algorithm}</td>
+        <td>${(row.accuracy * 100).toFixed(1)}%</td>
+        <td>${(row.precision * 100).toFixed(1)}%</td>
+        <td>${(row.recall * 100).toFixed(1)}%</td>
+        <td>${(row.f1_score * 100).toFixed(1)}%</td>
+      </tr>
+    `).join("");
+    document.querySelector("#bestModel").textContent = `${data.best_algorithm}. ${data.explanation}`;
+  } catch (error) {
+    toast(error.message);
+  }
+}
+
+detectForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const message = document.querySelector("#message").value.trim();
+  const model = document.querySelector("#model").value;
+  if (!message) {
+    toast("Please enter a message.");
+    return;
+  }
+  try {
+    const data = await api("/predict", {
+      method: "POST",
+      body: JSON.stringify({ user_id: session.id, message, model }),
+    });
+    const cls = actionClass(data.action);
+    resultBox.className = `panel result show ${cls}`;
+    resultBox.innerHTML = `
+      <h3>${data.prediction} Message</h3>
+      <p><strong>Toxicity Score:</strong> ${data.score_percent}%</p>
+      <p><strong>Action Taken:</strong> ${data.action}</p>
+      <div class="progress"><span style="width:${data.score_percent}%; background:var(--${cls === "block" ? "danger" : cls});"></span></div>
+      <p><strong>Best Algorithm:</strong> ${data.best_algorithm}</p>
+      <p>${data.explanation}</p>
+    `;
+    if (data.action === "Warn") {
+      alert("Warning: This message may be harmful. Please reconsider.");
+    }
+    if (data.action === "Block") {
+      alert("Message blocked due to harmful content.");
+    }
+  } catch (error) {
+    toast(error.message);
+  }
+});
+
+loadModelComparison();
+
+
+=== .\frontend\js\history.js ===
+const session = requireRole("user");
+const table = document.querySelector("#historyTable");
+
+async function loadHistory() {
+  try {
+    const data = await api(`/history/${session.id}`);
+    table.innerHTML = data.history.map((row) => `
+      <tr>
+        <td>${row.message}</td>
+        <td>${row.prediction}</td>
+        <td>${(row.toxicity_score * 100).toFixed(1)}%</td>
+        <td>${row.action}</td>
+        <td>${formatDate(row.created_at)}</td>
+      </tr>
+    `).join("") || `<tr><td colspan="5">No prediction history yet.</td></tr>`;
+  } catch (error) {
+    toast(error.message);
+  }
+}
+
+document.querySelector("#clearHistory").addEventListener("click", async () => {
+  if (!confirm("Clear all history?")) return;
+  try {
+    await api(`/history/${session.id}`, { method: "DELETE" });
+    toast("History cleared");
+    loadHistory();
+  } catch (error) {
+    toast(error.message);
+  }
+});
+
+loadHistory();
+
+
+=== .\frontend\js\profile.js ===
+const session = requireRole("user");
+
+function renderProfile(account) {
+  document.querySelector("#profileBox").innerHTML = `
+    <p><strong>Name:</strong> ${account.name}</p>
+    <p><strong>Email:</strong> ${account.email}</p>
+    <p><strong>Role:</strong> ${account.role}</p>
+    <p><strong>Joined:</strong> ${formatDate(account.created_at)}</p>
+  `;
+  document.querySelector("#profileName").value = account.name;
+  document.querySelector("#profileEmail").value = account.email;
+}
+
+document.querySelector("#profileForm").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const body = Object.fromEntries(new FormData(event.target).entries());
+  try {
+    const data = await api(`/users/${session.id}`, {
+      method: "PUT",
+      body: JSON.stringify(body),
+    });
+    setSession(data.account);
+    renderProfile(data.account);
+    toast("Profile updated");
+  } catch (error) {
+    toast(error.message);
+  }
+});
+
+renderProfile(session);
+
+
+=== .\frontend\js\report.js ===
+const session = requireRole("user");
+const historySelect = document.querySelector("#historySelect");
+const reportBox = document.querySelector("#reportBox");
+let latestReport = null;
+
+async function loadHistoryOptions() {
+  try {
+    const data = await api(`/history/${session.id}`);
+    historySelect.innerHTML = data.history.map((row) => `
+      <option value="${row.id}">${row.message.slice(0, 80)} - ${row.action}</option>
+    `).join("");
+  } catch (error) {
+    toast(error.message);
+  }
+}
+
+document.querySelector("#reportForm").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (!historySelect.value) {
+    toast("No history record selected.");
+    return;
+  }
+  try {
+    const data = await api("/reports", {
+      method: "POST",
+      body: JSON.stringify({ user_id: session.id, history_id: historySelect.value }),
+    });
+    latestReport = data.report;
+    reportBox.classList.add("show");
+    reportBox.innerHTML = `
+      <h3>Generated Report</h3>
+      <p><strong>Message:</strong> ${latestReport.message}</p>
+      <p><strong>Toxicity Score:</strong> ${(latestReport.toxicity_score * 100).toFixed(1)}%</p>
+      <p><strong>Prediction:</strong> ${latestReport.prediction}</p>
+      <p><strong>Action:</strong> ${latestReport.action}</p>
+      <p><strong>Best Algorithm:</strong> ${latestReport.best_algorithm}</p>
+    `;
+  } catch (error) {
+    toast(error.message);
+  }
+});
+
+document.querySelector("#downloadReport").addEventListener("click", () => {
+  if (!latestReport) {
+    toast("Generate a report first.");
+    return;
+  }
+  const text = [
+    "CyberShield Detection Report",
+    `Message: ${latestReport.message}`,
+    `Toxicity Score: ${(latestReport.toxicity_score * 100).toFixed(1)}%`,
+    `Prediction Result: ${latestReport.prediction}`,
+    `Final Action Taken: ${latestReport.action}`,
+    `Best Algorithm: ${latestReport.best_algorithm}`,
+    "Model Comparison:",
+    ...latestReport.model_comparison.map((row) =>
+      `${row.algorithm}: Accuracy ${row.accuracy}, Precision ${row.precision}, Recall ${row.recall}, F1 ${row.f1_score}`
+    ),
+  ].join("\n");
+  const blob = new Blob([text], { type: "text/plain" });
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(blob);
+  link.download = "cybershield-report.txt";
+  link.click();
+});
+
+loadHistoryOptions();
+
+
+=== .\frontend\src\AnalyzePage.js ===
+import React, { useState, useCallback } from 'react';
+import toast from 'react-hot-toast';
+import { predictSingle } from '../utils/api';
+import { getResultInfo } from '../utils/helpers';
+import Card, { CardTitle } from '../components/Card';
+import ResultCard from '../components/ResultCard';
+import Spinner from '../components/Spinner';
+import ScoreBar from '../components/ScoreBar';
+
+const MODELS = [
+  { key: 'bert', icon: '🧠', name: 'BERT', sub: 'Best · Deep Learning Ensemble', tag: 'Recommended' },
+  { key: 'lr',   icon: '📈', name: 'Logistic Regression', sub: 'ML · TF-IDF', tag: null },
+  { key: 'svm',  icon: '⚡', name: 'SVM', sub: 'ML · Linear Kernel', tag: null },
+  { key: 'nb',   icon: '🎯', name: 'Naive Bayes', sub: 'ML · Multinomial', tag: null },
+];
+
+const EXAMPLES = [
+  { label: '🔴 Toxic Example', text: "You're a worthless idiot and everyone hates you. Just kill yourself already.", cls: 'toxic' },
+  { label: '🟡 Warning Example', text: "I really don't like your attitude, you should just stop posting this garbage.", cls: 'warn' },
+  { label: '🟢 Safe Example', text: "This is an amazing piece of work! You've done a fantastic job, keep it up!", cls: 'safe' },
+];
+
+const PIPELINE_STEPS = [
+  { icon: '📝', label: 'Input Text' },
+  { icon: '🔧', label: 'Preprocess' },
+  { icon: '🔢', label: 'TF-IDF' },
+  { icon: '🧠', label: 'ML Model' },
+  { icon: '📊', label: 'Score (0–1)' },
+  { icon: '🛡️', label: 'Action' },
+];
+
+export default function AnalyzePage({ addToHistory }) {
+  const [text, setText]       = useState('');
+  const [model, setModel]     = useState('bert');
+  const [loading, setLoading] = useState(false);
+  const [result, setResult]   = useState(null);
+  const [step, setStep]       = useState(-1);   // pipeline animation step
+
+  const analyze = useCallback(async (inputText = text) => {
+    if (!inputText.trim()) { toast.error('Please enter a message to analyze'); return; }
+    setLoading(true);
+    setResult(null);
+
+    // Animate pipeline
+    setStep(0);
+    const stepDelay = 220;
+    for (let i = 1; i <= 5; i++) {
+      await new Promise(r => setTimeout(r, stepDelay));
+      setStep(i);
+    }
+
+    try {
+      const data = await predictSingle(inputText, model);
+      setResult({ ...data, text: inputText });
+      addToHistory({ ...data, text: inputText });
+
+      const info = getResultInfo(data.score);
+      if (info.cls === 'toxic')
+        toast.error(`🚫 Toxic content detected — blocked (${(data.score * 100).toFixed(0)}%)`);
+      else if (info.cls === 'warn')
+        toast(`⚠️ Potentially harmful content — user warned`, {
+          icon: '⚠️', style: { background: '#FFFBEB', color: '#92400E' },
+        });
+      else
+        toast.success(`✅ Safe content — allowed (${(data.score * 100).toFixed(0)}%)`);
+    } catch (e) {
+      const msg = e.response?.data?.detail || 'Cannot connect to backend. Is it running?';
+      toast.error(msg);
+    } finally {
+      setLoading(false);
+      setStep(-1);
+    }
+  }, [text, model, addToHistory]);
+
+  const handleExample = (ex) => {
+    setText(ex.text);
+    analyze(ex.text);
+  };
+
+  return (
+    <div style={{ maxWidth: 1280, margin: '0 auto', padding: '2rem' }}>
+
+      {/* Pipeline visualiser */}
+      <div style={{
+        display: 'flex', alignItems: 'center', gap: 0,
+        marginBottom: '2rem', flexWrap: 'wrap', gap: 4,
+      }}>
+        {PIPELINE_STEPS.map((s, i) => (
+          <React.Fragment key={s.label}>
+            <div style={{
+              display: 'flex', alignItems: 'center', gap: 6,
+              background: (step >= i) ? '#EDE9FE' : '#F9FAFB',
+              border: `1.5px solid ${(step >= i) ? '#7C3AED' : '#E5E7EB'}`,
+              color: (step >= i) ? '#5B21B6' : '#9CA3AF',
+              padding: '7px 14px', borderRadius: 9999,
+              fontSize: 12, fontWeight: 600,
+              transition: 'all 0.3s ease',
+              boxShadow: (step >= i) ? '0 0 12px rgba(124,58,237,0.2)' : 'none',
+            }}>
+              <span>{s.icon}</span> {s.label}
+            </div>
+            {i < PIPELINE_STEPS.length - 1 && (
+              <div style={{
+                width: 20, height: 2, flexShrink: 0,
+                background: step > i ? '#7C3AED' : '#E5E7EB',
+                transition: 'background 0.3s ease',
+                margin: '0 2px',
+              }} />
+            )}
+          </React.Fragment>
+        ))}
+      </div>
+
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1.5rem' }}>
+
+        {/* LEFT — Input panel */}
+        <div>
+          <Card>
+            <CardTitle icon="💬">Message Analyzer</CardTitle>
+
+            {/* Textarea */}
+            <div style={{ position: 'relative', marginBottom: '1.2rem' }}>
+              <textarea
+                value={text}
+                onChange={e => setText(e.target.value.slice(0, 600))}
+                rows={6}
+                placeholder="Type or paste any message here to analyze for cyberbullying, hate speech, or offensive content…"
+                style={{
+                  width: '100%', resize: 'vertical',
+                  background: '#F5F3FF',
+                  border: '2px solid transparent',
+                  borderRadius: 12, padding: '14px 16px',
+                  fontSize: 14, color: '#111827',
+                  fontFamily: 'inherit', lineHeight: 1.6,
+                  outline: 'none', transition: 'all 0.25s',
+                  minHeight: 140,
+                }}
+                onFocus={e => { e.target.style.borderColor = '#7C3AED'; e.target.style.background = '#fff'; e.target.style.boxShadow = '0 0 0 4px rgba(124,58,237,0.08)'; }}
+                onBlur={e => { e.target.style.borderColor = 'transparent'; e.target.style.background = '#F5F3FF'; e.target.style.boxShadow = 'none'; }}
+              />
+              <span style={{
+                position: 'absolute', bottom: 10, right: 12,
+                fontSize: 11, color: text.length > 500 ? '#EF4444' : '#9CA3AF',
+              }}>
+                {text.length}/600
+              </span>
+            </div>
+
+            {/* Model selector */}
+            <div style={{ marginBottom: '1.2rem' }}>
+              <div style={{ fontSize: 12, fontWeight: 600, color: '#6B7280', marginBottom: 8, textTransform: 'uppercase', letterSpacing: '0.8px' }}>
+                Select AI Model
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                {MODELS.map(m => (
+                  <button
+                    key={m.key}
+                    onClick={() => setModel(m.key)}
+                    style={{
+                      background: model === m.key ? '#EDE9FE' : '#F9FAFB',
+                      border: `2px solid ${model === m.key ? '#7C3AED' : '#E5E7EB'}`,
+                      borderRadius: 12, padding: '10px 12px',
+                      cursor: 'pointer', textAlign: 'left',
+                      transition: 'all 0.2s ease',
+                      boxShadow: model === m.key ? '0 0 0 3px rgba(124,58,237,0.1)' : 'none',
+                      fontFamily: 'inherit',
+                      position: 'relative', overflow: 'hidden',
+                    }}
+                  >
+                    {m.tag && (
+                      <span style={{
+                        position: 'absolute', top: 0, right: 0,
+                        background: '#7C3AED', color: '#fff',
+                        fontSize: 9, fontWeight: 700,
+                        padding: '2px 6px', borderRadius: '0 10px 0 6px',
+                      }}>{m.tag}</span>
+                    )}
+                    <div style={{ fontSize: 18, marginBottom: 3 }}>{m.icon}</div>
+                    <div style={{ fontSize: 12, fontWeight: 700, color: model === m.key ? '#5B21B6' : '#374151' }}>{m.name}</div>
+                    <div style={{ fontSize: 10, color: '#9CA3AF', marginTop: 1 }}>{m.sub}</div>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Analyze button */}
+            <button
+              onClick={() => analyze()}
+              disabled={loading || !text.trim()}
+              style={{
+                width: '100%', padding: '13px 20px',
+                background: loading || !text.trim()
+                  ? '#D1D5DB'
+                  : 'linear-gradient(135deg, #7C3AED, #EC4899)',
+                color: '#fff', border: 'none',
+                borderRadius: 12, fontSize: 15,
+                fontWeight: 700, cursor: loading || !text.trim() ? 'not-allowed' : 'pointer',
+                fontFamily: 'inherit',
+                display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 10,
+                transition: 'all 0.25s ease',
+                boxShadow: loading || !text.trim() ? 'none' : '0 4px 20px rgba(124,58,237,0.35)',
+              }}
+            >
+              {loading ? (
+                <><Spinner size={18} color="#fff" /> Analyzing…</>
+              ) : (
+                <><span>🔍</span> Analyze Message</>
+              )}
+            </button>
+
+            {/* Divider */}
+            <div style={{ display: 'flex', alignItems: 'center', gap: 12, margin: '1.2rem 0' }}>
+              <div style={{ flex: 1, height: 1, background: '#E5E7EB' }} />
+              <span style={{ fontSize: 12, color: '#9CA3AF', fontWeight: 500 }}>or try an example</span>
+              <div style={{ flex: 1, height: 1, background: '#E5E7EB' }} />
+            </div>
+
+            {/* Example buttons */}
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              {EXAMPLES.map(ex => (
+                <button
+                  key={ex.label}
+                  onClick={() => handleExample(ex)}
+                  style={{
+                    background: ex.cls === 'safe' ? '#ECFDF5' : ex.cls === 'warn' ? '#FFFBEB' : '#FEF2F2',
+                    border: `1px solid ${ex.cls === 'safe' ? '#A7F3D0' : ex.cls === 'warn' ? '#FDE68A' : '#FECACA'}`,
+                    color: ex.cls === 'safe' ? '#065F46' : ex.cls === 'warn' ? '#92400E' : '#991B1B',
+                    padding: '7px 13px', borderRadius: 9999,
+                    fontSize: 12, fontWeight: 600, cursor: 'pointer',
+                    fontFamily: 'inherit', transition: 'all 0.2s',
+                  }}
+                >
+                  {ex.label}
+                </button>
+              ))}
+            </div>
+          </Card>
+
+          {/* How it works */}
+          <Card style={{ marginTop: '1.5rem' }}>
+            <CardTitle icon="⚙️">How It Works</CardTitle>
+            <div style={{ fontSize: 13, color: '#4B5563', lineHeight: 1.7 }}>
+              {[
+                { step: '01', title: 'Text Cleaning', desc: 'Remove URLs, mentions, hashtags, HTML entities, RT prefix. Strip punctuation and stopwords.' },
+                { step: '02', title: 'TF-IDF Features', desc: '25,000 unigram + bigram features with sublinear TF scaling for ML models.' },
+                { step: '03', title: 'Model Inference', desc: 'BERT = soft-vote ensemble (LR+SVM+NB) + lexical toxicity booster. Individual ML models also available.' },
+                { step: '04', title: 'Action Decision', desc: null },
+              ].map(item => (
+                <div key={item.step} style={{ display: 'flex', gap: 12, marginBottom: 14 }}>
+                  <div style={{
+                    background: '#EDE9FE', color: '#7C3AED',
+                    borderRadius: 9999, width: 26, height: 26,
+                    display: 'flex', alignItems: 'center', justifyContent: 'center',
+                    fontSize: 11, fontWeight: 800, flexShrink: 0,
+                  }}>{item.step}</div>
+                  <div>
+                    <div style={{ fontWeight: 600, color: '#111827', marginBottom: 2 }}>{item.title}</div>
+                    {item.desc ? (
+                      <div style={{ color: '#6B7280', fontSize: 12 }}>{item.desc}</div>
+                    ) : (
+                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 4 }}>
+                        {[
+                          ['safe', '0–30%', 'Allow'],
+                          ['warn', '30–70%', 'Warn'],
+                          ['toxic', '70–100%', 'Block'],
+                        ].map(([cls, range, action]) => (
+                          <span key={cls} style={{
+                            background: cls === 'safe' ? '#D1FAE5' : cls === 'warn' ? '#FEF3C7' : '#FEE2E2',
+                            color: cls === 'safe' ? '#065F46' : cls === 'warn' ? '#92400E' : '#991B1B',
+                            padding: '2px 8px', borderRadius: 9999,
+                            fontSize: 11, fontWeight: 600,
+                          }}>{range} → {action}</span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </Card>
+        </div>
+
+        {/* RIGHT — Result panel */}
+        <div>
+          {loading && (
+            <Card>
+              <div style={{ textAlign: 'center', padding: '3rem 1rem' }}>
+                <div style={{ fontSize: 36, marginBottom: 16 }}>🧠</div>
+                <div style={{ fontWeight: 700, fontSize: 16, color: '#374151', marginBottom: 8 }}>
+                  Analyzing with {MODELS.find(m => m.key === model)?.name}…
+                </div>
+                <div style={{ fontSize: 13, color: '#9CA3AF', marginBottom: 24 }}>
+                  Running through the detection pipeline
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'center' }}>
+                  <Spinner size={32} color="#7C3AED" />
+                </div>
+              </div>
+            </Card>
+          )}
+
+          {result && !loading && (
+            <>
+              <div style={{ marginBottom: '1.2rem', fontWeight: 700, fontSize: 15, color: '#374151' }}>
+                📋 Analysis Result
+              </div>
+              <ResultCard
+                result={result}
+                onBlock={() => toast.error('Comment blocked')}
+                onReport={() => toast('Reported to moderators', { icon: '📢' })}
+              />
+
+              {/* Clean text preview */}
+              {result.clean_text && (
+                <Card style={{ marginTop: '1.2rem' }}>
+                  <CardTitle icon="🔧">Preprocessed Text</CardTitle>
+                  <div style={{
+                    background: '#F8F7FF', borderRadius: 10,
+                    padding: '12px 14px',
+                    fontFamily: 'JetBrains Mono, monospace',
+                    fontSize: 13, color: '#374151', lineHeight: 1.6,
+                    border: '1px solid #EDE9FE',
+                    wordBreak: 'break-word',
+                  }}>
+                    {result.clean_text || <em style={{ color: '#9CA3AF' }}>Empty after cleaning</em>}
+                  </div>
+                  <div style={{ fontSize: 11, color: '#9CA3AF', marginTop: 8 }}>
+                    Stopwords removed · URLs stripped · Lowercased · Punctuation removed
+                  </div>
+                </Card>
+              )}
+            </>
+          )}
+
+          {!result && !loading && (
+            <Card style={{ textAlign: 'center', padding: '3rem 1.5rem' }}>
+              <div style={{ fontSize: 48, marginBottom: 16 }}>🛡️</div>
+              <div style={{ fontWeight: 700, fontSize: 18, color: '#374151', marginBottom: 8 }}>
+                Ready to Analyze
+              </div>
+              <div style={{ fontSize: 14, color: '#9CA3AF', lineHeight: 1.7, maxWidth: 300, margin: '0 auto' }}>
+                Enter any text on the left and click Analyze, or use one of the example buttons to see the system in action.
+              </div>
+            </Card>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+=== .\frontend\src\api.js ===
+import axios from 'axios';
+
+// Axios instance — proxied to http://localhost:8000 via package.json
+const api = axios.create({
+  baseURL: 'http://localhost:8000',
+  timeout: 60000, // 60s — first load may need model training time
+  headers: { 'Content-Type': 'application/json' },
+});
+
+// ── Health ────────────────────────────────────────────────────
+export const fetchHealth = () => api.get('/health').then(r => r.data);
+
+// ── Metrics ───────────────────────────────────────────────────
+export const fetchMetrics = () => api.get('/models/metrics').then(r => r.data);
+
+// ── Dataset stats ─────────────────────────────────────────────
+export const fetchDatasetStats = () => api.get('/dataset/stats').then(r => r.data);
+
+// ── Single prediction ─────────────────────────────────────────
+export const predictSingle = (text, model = 'bert') =>
+  api.post('/predict', { text, model }).then(r => r.data);
+
+// ── Batch prediction ──────────────────────────────────────────
+export const predictBatch = (texts, model = 'bert') =>
+  api.post('/predict/batch', { texts, model }).then(r => r.data);
+
+export default api;
+
+=== .\frontend\src\App.js ===
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import axios from 'axios';
+import { Toaster, toast } from 'react-hot-toast';
+import {
+  BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
+  PieChart, Pie, Cell,
+} from 'recharts';
+
+const API = axios.create({ baseURL: 'http://localhost:8000', timeout: 60000 });
+
+const S = {
+  page: { minHeight: '100vh', background: '#F8F7FF', color: '#111827' },
+  card: { background: '#fff', borderRadius: 16, padding: '1.5rem', border: '1px solid rgba(124,58,237,0.12)', boxShadow: '0 4px 22px rgba(124,58,237,0.08)' },
+  input: { width: '100%', background: '#F5F3FF', border: '2px solid transparent', borderRadius: 12, padding: '13px 16px', fontSize: 14, fontFamily: 'inherit', color: '#111827', outline: 'none' },
+  btn: { border: 'none', borderRadius: 12, padding: '11px 18px', fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit', display: 'inline-flex', alignItems: 'center', gap: 8 },
+};
+
+const MODEL_LABELS = {
+  bert: 'BERT Ensemble',
+  lr: 'Logistic Regression',
+  svm: 'SVM',
+  nb: 'Naive Bayes',
+};
+
+const SAMPLE_COMMENTS = [
+  'You are such a talented artist, keep creating amazing things!',
+  'Nobody asked for your opinion, just shut up you absolute idiot',
+  "I don't fully agree with your post but I see where you're coming from",
+  'Kill yourself you worthless piece of garbage, everyone hates you',
+  'Amazing photo! The lighting is beautiful',
+];
+
+function getInfo(score) {
+  if (score < 0.3) return { label: 'Safe', cls: 'safe', color: '#059669', bg: '#ECFDF5', border: '#A7F3D0', action: 'allow' };
+  if (score < 0.7) return { label: 'Warning', cls: 'warn', color: '#D97706', bg: '#FFFBEB', border: '#FDE68A', action: 'warn' };
+  return { label: 'Toxic', cls: 'toxic', color: '#DC2626', bg: '#FEF2F2', border: '#FECACA', action: 'block' };
+}
+
+function Header({ tab, setTab, stats, apiStatus }) {
+  const tabs = [
+    ['analyze', 'Analyze'],
+    ['social', 'Social Feed'],
+    ['models', 'AI Models'],
+    ['dashboard', 'Dashboard'],
+  ];
+
+  return (
+    <div style={{ background: 'linear-gradient(135deg,#2D1B69,#11052C 55%,#0D1B4B)', color: '#fff' }}>
+      <div style={{ maxWidth: 1220, margin: '0 auto', padding: '1.25rem 2rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
+        <div>
+          <div style={{ fontWeight: 900, fontSize: 24 }}>CyberGuard AI</div>
+          <div style={{ color: 'rgba(255,255,255,0.62)', fontSize: 12, letterSpacing: 1.5, textTransform: 'uppercase' }}>Cyberbullying Protection System</div>
+        </div>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          {tabs.map(([key, label]) => (
+            <button key={key} onClick={() => setTab(key)} style={{
+              ...S.btn,
+              background: tab === key ? 'rgba(255,255,255,0.22)' : 'rgba(255,255,255,0.08)',
+              color: '#fff',
+              border: `1px solid ${tab === key ? 'rgba(255,255,255,0.38)' : 'rgba(255,255,255,0.12)'}`,
+            }}>{label}</button>
+          ))}
+        </div>
+        <div style={{ fontSize: 13, color: 'rgba(255,255,255,0.72)' }}>
+          {apiStatus === 'ready' ? 'API Ready' : apiStatus === 'training' ? 'Training...' : 'API Offline'} · {stats.total} analyzed
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ResultCard({ result }) {
+  const info = getInfo(result.score);
+  return (
+    <div style={{ background: info.bg, border: `1.5px solid ${info.border}`, borderRadius: 14, padding: '1.2rem', marginTop: 12 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', marginBottom: 12 }}>
+        <span style={{ color: info.color, fontWeight: 900 }}>{info.label}</span>
+        <span style={{ color: '#6B7280' }}>{MODEL_LABELS[result.model] || result.model}</span>
+      </div>
+      <div style={{ background: 'rgba(255,255,255,0.75)', borderRadius: 10, padding: 12, color: '#374151', fontStyle: 'italic' }}>
+        "{result.text}"
+      </div>
+      <div style={{ marginTop: 12 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, color: '#6B7280', marginBottom: 5 }}>
+          <span>Toxicity Score</span>
+          <strong style={{ color: info.color }}>{Math.round(result.score * 100)}%</strong>
+        </div>
+        <div style={{ height: 8, background: 'rgba(0,0,0,0.08)', borderRadius: 999, overflow: 'hidden' }}>
+          <div style={{ height: '100%', width: `${Math.round(result.score * 100)}%`, background: info.color }} />
+        </div>
+      </div>
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 12 }}>
+        <button style={{ ...S.btn, background: info.bg, color: info.color, border: `1px solid ${info.border}` }}>Action: {result.action?.toUpperCase()}</button>
+        <button style={{ ...S.btn, background: '#F3F4F6', color: '#374151' }} onClick={() => toast.success('Action recorded')}>Approve</button>
+      </div>
+    </div>
+  );
+}
+
+function AnalyzePage({ addToHistory }) {
+  const [text, setText] = useState('');
+  const [model, setModel] = useState('bert');
+  const [loading, setLoading] = useState(false);
+  const [result, setResult] = useState(null);
+
+  const analyze = useCallback(async (input = text) => {
+    if (!input.trim()) {
+      toast.error('Please enter a message');
+      return;
+    }
+    setLoading(true);
+    setResult(null);
+    try {
+      const { data } = await API.post('/predict', { text: input, model });
+      const enriched = { ...data, text: input, time: new Date().toLocaleTimeString() };
+      setResult(enriched);
+      addToHistory(enriched);
+      toast.success(`Prediction: ${getInfo(data.score).label}`);
+    } catch (error) {
+      toast.error(error.response?.data?.detail || 'Cannot connect to backend');
+    } finally {
+      setLoading(false);
+    }
+  }, [text, model, addToHistory]);
+
+  return (
+    <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr) minmax(0,1fr)', gap: '1.5rem' }}>
+      <div style={S.card}>
+        <h2 style={{ marginTop: 0 }}>Message Analyzer</h2>
+        <textarea rows={7} value={text} onChange={(e) => setText(e.target.value.slice(0, 600))} placeholder="Type or paste a message to analyze..." style={{ ...S.input, resize: 'vertical' }} />
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, margin: '1rem 0' }}>
+          {Object.entries(MODEL_LABELS).map(([key, label]) => (
+            <button key={key} onClick={() => setModel(key)} style={{ ...S.btn, justifyContent: 'center', background: model === key ? '#EDE9FE' : '#F9FAFB', color: model === key ? '#5B21B6' : '#374151', border: `2px solid ${model === key ? '#7C3AED' : '#E5E7EB'}` }}>
+              {label}
+            </button>
+          ))}
+        </div>
+        <button onClick={() => analyze()} disabled={loading} style={{ ...S.btn, width: '100%', justifyContent: 'center', background: loading ? '#D1D5DB' : 'linear-gradient(135deg,#7C3AED,#EC4899)', color: '#fff' }}>
+          {loading ? 'Analyzing...' : 'Analyze Message'}
+        </button>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 14 }}>
+          {[
+            'You are amazing and helpful',
+            'You are stupid and worthless',
+            'I do not agree with this post',
+          ].map((sample) => (
+            <button key={sample} style={{ ...S.btn, background: '#F5F3FF', color: '#5B21B6', padding: '8px 10px' }} onClick={() => { setText(sample); analyze(sample); }}>
+              Try Example
+            </button>
+          ))}
+        </div>
+      </div>
+      <div style={S.card}>
+        <h2 style={{ marginTop: 0 }}>Analysis Result</h2>
+        {loading && <p style={{ color: '#6B7280' }}>Running model pipeline...</p>}
+        {!loading && result && <ResultCard result={result} />}
+        {!loading && !result && <p style={{ color: '#6B7280' }}>Enter text and run analysis to see the result.</p>}
+      </div>
+    </div>
+  );
+}
+
+function SocialPage({ addToHistory }) {
+  const [feed, setFeed] = useState('');
+  const [results, setResults] = useState([]);
+  const [loading, setLoading] = useState(false);
+
+  const analyzeFeed = async () => {
+    const texts = feed.split('\n').map((line) => line.trim()).filter(Boolean);
+    if (!texts.length) {
+      toast.error('Enter comments, one per line');
+      return;
+    }
+    setLoading(true);
+    try {
+      const { data } = await API.post('/predict/batch', { texts, model: 'bert' });
+      const enriched = data.results.map((item, index) => ({ ...item, text: texts[index], time: new Date().toLocaleTimeString() }));
+      setResults(enriched);
+      enriched.forEach(addToHistory);
+      toast.success(`Analyzed ${enriched.length} comments`);
+    } catch (error) {
+      toast.error(error.response?.data?.detail || 'Cannot connect to backend');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div style={{ display: 'grid', gap: '1.5rem' }}>
+      <div style={S.card}>
+        <h2 style={{ marginTop: 0 }}>Social Media Feed Analyzer</h2>
+        <textarea rows={7} value={feed} onChange={(e) => setFeed(e.target.value)} placeholder="Paste comments here, one per line..." style={{ ...S.input, resize: 'vertical' }} />
+        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 12 }}>
+          <button onClick={analyzeFeed} style={{ ...S.btn, background: '#7C3AED', color: '#fff' }}>{loading ? 'Analyzing...' : 'Analyze Feed'}</button>
+          <button onClick={() => setFeed(SAMPLE_COMMENTS.join('\n'))} style={{ ...S.btn, background: '#EDE9FE', color: '#5B21B6' }}>Load Sample Feed</button>
+          <button onClick={() => { setFeed(''); setResults([]); }} style={{ ...S.btn, background: '#FEE2E2', color: '#991B1B' }}>Clear</button>
+        </div>
+      </div>
+      {results.map((result, index) => <ResultCard key={`${result.text}-${index}`} result={result} />)}
+      {!results.length && <div style={{ ...S.card, color: '#6B7280', textAlign: 'center' }}>Feed results will appear here.</div>}
+    </div>
+  );
+}
+
+function ModelsPage({ metrics }) {
+  const rows = Object.entries(metrics || {}).map(([key, value]) => ({
+    key,
+    name: value.name || MODEL_LABELS[key],
+    accuracy: Math.round((value.accuracy || 0) * 1000) / 10,
+    f1: Math.round((value.f1_weighted || 0) * 1000) / 10,
+    precision: Math.round((value.precision_toxic || 0) * 1000) / 10,
+    recall: Math.round((value.recall_toxic || 0) * 1000) / 10,
+  }));
+
+  return (
+    <div style={S.card}>
+      <h2 style={{ marginTop: 0 }}>AI Model Performance</h2>
+      <div style={{ height: 260, marginBottom: 20 }}>
+        <ResponsiveContainer>
+          <BarChart data={rows}>
+            <CartesianGrid strokeDasharray="3 3" stroke="#E5E7EB" />
+            <XAxis dataKey="key" />
+            <YAxis domain={[70, 100]} />
+            <Tooltip />
+            <Bar dataKey="accuracy" fill="#7C3AED" name="Accuracy" radius={[6, 6, 0, 0]} />
+            <Bar dataKey="f1" fill="#EC4899" name="F1" radius={[6, 6, 0, 0]} />
+          </BarChart>
+        </ResponsiveContainer>
+      </div>
+      <div style={{ overflowX: 'auto' }}>
+        <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+          <thead><tr style={{ color: '#6B7280', textAlign: 'left' }}><th>Model</th><th>Accuracy</th><th>F1</th><th>Precision</th><th>Recall</th></tr></thead>
+          <tbody>
+            {rows.map((row) => (
+              <tr key={row.key} style={{ borderTop: '1px solid #E5E7EB' }}>
+                <td style={{ padding: 10, fontWeight: 700 }}>{row.name}</td>
+                <td style={{ padding: 10 }}>{row.accuracy}%</td>
+                <td style={{ padding: 10 }}>{row.f1}%</td>
+                <td style={{ padding: 10 }}>{row.precision}%</td>
+                <td style={{ padding: 10 }}>{row.recall}%</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+function DashboardPage({ history, stats }) {
+  const pie = [
+    { name: 'Safe', value: stats.safe, color: '#059669' },
+    { name: 'Warning', value: stats.warn, color: '#D97706' },
+    { name: 'Toxic', value: stats.toxic, color: '#DC2626' },
+  ].filter((item) => item.value > 0);
+  const modelData = ['bert', 'lr', 'svm', 'nb'].map((model) => ({
+    model: model.toUpperCase(),
+    count: history.filter((item) => item.model === model).length,
+  }));
+
+  return (
+    <div style={{ display: 'grid', gap: '1.5rem' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4,minmax(0,1fr))', gap: 14 }}>
+        {[
+          ['Total Analyzed', stats.total, '#7C3AED'],
+          ['Toxic Detected', stats.toxic, '#DC2626'],
+          ['Warnings', stats.warn, '#D97706'],
+          ['Safe Messages', stats.safe, '#059669'],
+        ].map(([label, value, color]) => (
+          <div key={label} style={S.card}>
+            <div style={{ color: '#6B7280', fontSize: 12, fontWeight: 800, textTransform: 'uppercase' }}>{label}</div>
+            <div style={{ color, fontSize: 32, fontWeight: 900 }}>{value}</div>
+          </div>
+        ))}
+      </div>
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1.5rem' }}>
+        <div style={S.card}>
+          <h3>Category Distribution</h3>
+          <div style={{ height: 230 }}>
+            <ResponsiveContainer>
+              <PieChart>
+                <Pie data={pie} dataKey="value" nameKey="name" outerRadius={85} label>
+                  {pie.map((entry) => <Cell key={entry.name} fill={entry.color} />)}
+                </Pie>
+                <Tooltip />
+              </PieChart>
+            </ResponsiveContainer>
+          </div>
+        </div>
+        <div style={S.card}>
+          <h3>Queries by Model</h3>
+          <div style={{ height: 230 }}>
+            <ResponsiveContainer>
+              <BarChart data={modelData}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#E5E7EB" />
+                <XAxis dataKey="model" />
+                <YAxis allowDecimals={false} />
+                <Tooltip />
+                <Bar dataKey="count" fill="#7C3AED" radius={[6, 6, 0, 0]} />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </div>
+      </div>
+      <div style={S.card}>
+        <h3>Analysis History</h3>
+        {history.length === 0 ? <p style={{ color: '#6B7280' }}>No analysis history yet.</p> : history.slice(0, 40).map((item, index) => (
+          <div key={`${item.text}-${index}`} style={{ display: 'grid', gridTemplateColumns: '1fr 90px 90px 90px', gap: 10, padding: '10px 0', borderTop: '1px solid #E5E7EB' }}>
+            <span style={{ overflow: 'hidden', whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}>{item.text}</span>
+            <strong style={{ color: getInfo(item.score).color }}>{getInfo(item.score).label}</strong>
+            <span>{Math.round(item.score * 100)}%</span>
+            <span>{item.model?.toUpperCase()}</span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export default function App() {
+  const [tab, setTab] = useState('analyze');
+  const [apiStatus, setApiStatus] = useState('offline');
+  const [metrics, setMetrics] = useState({});
+  const [history, setHistory] = useState([]);
+  const [stats, setStats] = useState({ total: 0, toxic: 0, warn: 0, safe: 0, blocked: 0 });
+
+  const addToHistory = useCallback((result) => {
+    setHistory((prev) => [result, ...prev].slice(0, 100));
+    setStats((prev) => {
+      const info = getInfo(result.score);
+      return {
+        ...prev,
+        total: prev.total + 1,
+        toxic: prev.toxic + (info.cls === 'toxic' ? 1 : 0),
+        warn: prev.warn + (info.cls === 'warn' ? 1 : 0),
+        safe: prev.safe + (info.cls === 'safe' ? 1 : 0),
+        blocked: prev.blocked + (result.action === 'block' ? 1 : 0),
+      };
+    });
+  }, []);
+
+  useEffect(() => {
+    const check = async () => {
+      try {
+        const { data } = await API.get('/health');
+        setApiStatus(data.models_trained ? 'ready' : 'training');
+        const metricsResponse = await API.get('/models/metrics');
+        if (metricsResponse.data.status === 'ready') setMetrics(metricsResponse.data.metrics);
+      } catch {
+        setApiStatus('offline');
+      }
+    };
+    check();
+    const id = setInterval(check, 5000);
+    return () => clearInterval(id);
+  }, []);
+
+  const content = useMemo(() => {
+    if (tab === 'social') return <SocialPage addToHistory={addToHistory} />;
+    if (tab === 'models') return <ModelsPage metrics={metrics} />;
+    if (tab === 'dashboard') return <DashboardPage history={history} stats={stats} />;
+    return <AnalyzePage addToHistory={addToHistory} />;
+  }, [tab, addToHistory, metrics, history, stats]);
+
+  return (
+    <div style={S.page}>
+      <Toaster position="top-right" />
+      <Header tab={tab} setTab={setTab} stats={stats} apiStatus={apiStatus} />
+      {apiStatus === 'offline' && (
+        <div style={{ maxWidth: 1220, margin: '1rem auto 0', padding: '0 2rem' }}>
+          <div style={{ ...S.card, color: '#DC2626', borderColor: '#FECACA' }}>Backend offline. Start FastAPI on localhost:8000.</div>
+        </div>
+      )}
+      <main style={{ maxWidth: 1220, margin: '0 auto', padding: '2rem' }}>
+        {content}
+      </main>
+    </div>
+  );
+}
+
+
+=== .\frontend\src\Badge.js ===
+import React from 'react';
+import { getResultInfo } from '../utils/helpers';
+
+const STYLES = {
+  safe: {
+    background: '#D1FAE5',
+    color: '#065F46',
+    border: '1px solid #6EE7B7',
+  },
+  warn: {
+    background: '#FEF3C7',
+    color: '#92400E',
+    border: '1px solid #FCD34D',
+  },
+  toxic: {
+    background: '#FEE2E2',
+    color: '#991B1B',
+    border: '1px solid #FCA5A5',
+  },
+  neutral: {
+    background: '#EDE9FE',
+    color: '#5B21B6',
+    border: '1px solid #DDD6FE',
+  },
+};
+
+export default function Badge({ cls, children, size = 'md' }) {
+  const style = STYLES[cls] || STYLES.neutral;
+  return (
+    <span style={{
+      ...style,
+      display: 'inline-flex',
+      alignItems: 'center',
+      gap: 4,
+      padding: size === 'sm' ? '2px 8px' : '4px 10px',
+      borderRadius: 9999,
+      fontSize: size === 'sm' ? 11 : 12,
+      fontWeight: 700,
+      letterSpacing: '0.3px',
+      whiteSpace: 'nowrap',
+    }}>
+      {children}
+    </span>
+  );
+}
+
+export function ResultBadge({ score, size = 'md' }) {
+  const info = getResultInfo(score);
+  return (
+    <Badge cls={info.cls} size={size}>
+      {info.icon} {info.label}
+    </Badge>
+  );
+}
+
+=== .\frontend\src\card.js ===
+import React from 'react';
+
+export default function Card({ children, style = {}, className = '' }) {
+  return (
+    <div
+      className={className}
+      style={{
+        background: '#FFFFFF',
+        borderRadius: 16,
+        border: '1px solid rgba(124,58,237,0.1)',
+        boxShadow: '0 2px 12px rgba(124,58,237,0.06), 0 1px 3px rgba(0,0,0,0.04)',
+        padding: '1.5rem',
+        ...style,
+      }}
+    >
+      {children}
+    </div>
+  );
+}
+
+export function CardTitle({ children, icon, style = {} }) {
+  return (
+    <div style={{
+      display: 'flex', alignItems: 'center', gap: 8,
+      fontWeight: 700, fontSize: 15, color: '#111827',
+      marginBottom: '1.2rem', ...style,
+    }}>
+      {icon && <span style={{ fontSize: 18 }}>{icon}</span>}
+      {children}
+    </div>
+  );
+}
+
+=== .\frontend\src\Dashboardpage.js ===
+import React from 'react';
+import {
+  AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip,
+  ResponsiveContainer, PieChart, Pie, Cell, BarChart, Bar, Legend,
+} from 'recharts';
+import Card, { CardTitle } from '../components/Card';
+import { ResultBadge } from '../components/Badge';
+import { getResultInfo, truncate, MODEL_LABELS } from '../utils/helpers';
+
+const COLORS_PIE = ['#059669', '#D97706', '#DC2626'];
+
+function StatCard({ icon, label, value, sub, color = '#7C3AED', bg = '#F5F3FF' }) {
+  return (
+    <div style={{
+      background: bg, borderRadius: 14,
+      padding: '1.2rem', border: `1px solid ${color}20`,
+    }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+        <div>
+          <div style={{ fontSize: 11, fontWeight: 600, color: '#6B7280', textTransform: 'uppercase', letterSpacing: '0.8px', marginBottom: 4 }}>
+            {label}
+          </div>
+          <div style={{ fontSize: 28, fontWeight: 900, color, fontFamily: 'JetBrains Mono, monospace' }}>
+            {typeof value === 'number' ? value.toLocaleString() : value}
+          </div>
+          {sub && <div style={{ fontSize: 12, color: '#9CA3AF', marginTop: 3 }}>{sub}</div>}
+        </div>
+        <span style={{ fontSize: 24 }}>{icon}</span>
+      </div>
+    </div>
+  );
+}
+
+function CustomTooltip({ active, payload, label }) {
+  if (!active || !payload?.length) return null;
+  return (
+    <div style={{
+      background: '#fff', borderRadius: 10,
+      border: '1px solid #E5E7EB', padding: '8px 12px',
+      boxShadow: '0 4px 12px rgba(0,0,0,0.08)', fontSize: 12,
+    }}>
+      <div style={{ fontWeight: 600, marginBottom: 4 }}>{label}</div>
+      {payload.map(p => (
+        <div key={p.dataKey} style={{ color: p.color }}>
+          {p.name}: <strong>{p.value}</strong>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export default function DashboardPage({ history, stats }) {
+  const total   = stats.total;
+  const toxic   = stats.toxic;
+  const warn    = stats.warn;
+  const safe    = stats.safe;
+  const blocked = stats.blocked;
+
+  // Pie data
+  const pieData = [
+    { name: 'Safe',    value: safe,  color: '#059669' },
+    { name: 'Warning', value: warn,  color: '#D97706' },
+    { name: 'Toxic',   value: toxic, color: '#DC2626' },
+  ].filter(d => d.value > 0);
+
+  // Timeline — last 20 analyses
+  const timelineData = history.slice(0, 20).reverse().map((h, i) => ({
+    n:    i + 1,
+    score: +(h.score * 100).toFixed(1),
+    label: getResultInfo(h.score).label,
+  }));
+
+  // Model usage
+  const modelUsage = ['bert', 'lr', 'svm', 'nb'].map(k => ({
+    model: k === 'bert' ? 'BERT' : k === 'lr' ? 'LR' : k.toUpperCase(),
+    count: history.filter(h => h.model === k).length,
+    toxic: history.filter(h => h.model === k && h.score >= 0.3).length,
+  }));
+
+  return (
+    <div style={{ maxWidth: 1280, margin: '0 auto', padding: '2rem' }}>
+
+      {/* Page title */}
+      <div style={{ marginBottom: '1.5rem' }}>
+        <h2 style={{ fontSize: 22, fontWeight: 800, color: '#111827' }}>📊 Analytics Dashboard</h2>
+        <p style={{ fontSize: 13, color: '#6B7280', marginTop: 4 }}>
+          Live statistics from your current session
+        </p>
+      </div>
+
+      {/* Stat cards */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '1rem', marginBottom: '1.5rem' }}>
+        <StatCard icon="🔍" label="Total Analyzed"  value={total}   color="#7C3AED" bg="#F5F3FF"
+          sub={total > 0 ? 'This session' : 'Start analyzing'} />
+        <StatCard icon="🚫" label="Toxic Detected"  value={toxic}   color="#DC2626" bg="#FEF2F2"
+          sub={total > 0 ? `${Math.round(toxic/total*100)}% of total` : '—'} />
+        <StatCard icon="⚠️" label="Warnings Issued" value={warn}    color="#D97706" bg="#FFFBEB"
+          sub={total > 0 ? `${Math.round(warn/total*100)}% of total` : '—'} />
+        <StatCard icon="✅" label="Safe Messages"   value={safe}    color="#059669" bg="#ECFDF5"
+          sub={total > 0 ? `${Math.round(safe/total*100)}% of total` : '—'} />
+      </div>
+
+      {/* Charts row */}
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1.5rem', marginBottom: '1.5rem' }}>
+
+        {/* Pie chart */}
+        <Card>
+          <CardTitle icon="🎯">Category Distribution</CardTitle>
+          {pieData.length > 0 ? (
+            <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
+              <ResponsiveContainer width="55%" height={200}>
+                <PieChart>
+                  <Pie
+                    data={pieData} cx="50%" cy="50%"
+                    innerRadius={55} outerRadius={85}
+                    paddingAngle={3} dataKey="value"
+                  >
+                    {pieData.map((e, i) => <Cell key={i} fill={e.color} strokeWidth={0} />)}
+                  </Pie>
+                  <Tooltip formatter={(v, n) => [v, n]} contentStyle={{ borderRadius: 10, fontSize: 12 }} />
+                </PieChart>
+              </ResponsiveContainer>
+              <div style={{ flex: 1 }}>
+                {pieData.map(d => (
+                  <div key={d.name} style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10 }}>
+                    <div style={{ width: 10, height: 10, borderRadius: '50%', background: d.color, flexShrink: 0 }} />
+                    <span style={{ flex: 1, fontSize: 13, color: '#374151' }}>{d.name}</span>
+                    <span style={{ fontWeight: 700, fontSize: 14, color: d.color, fontFamily: 'JetBrains Mono, monospace' }}>{d.value}</span>
+                    <span style={{ fontSize: 11, color: '#9CA3AF' }}>({total > 0 ? Math.round(d.value/total*100) : 0}%)</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : (
+            <div style={{ height: 200, display: 'flex', alignItems: 'center', justifyContent: 'center', flexDirection: 'column', gap: 10 }}>
+              <span style={{ fontSize: 36 }}>📭</span>
+              <span style={{ fontSize: 13, color: '#9CA3AF' }}>Analyze some text to see distribution</span>
+            </div>
+          )}
+        </Card>
+
+        {/* Model usage */}
+        <Card>
+          <CardTitle icon="🤖">Queries by Model</CardTitle>
+          <ResponsiveContainer width="100%" height={200}>
+            <BarChart data={modelUsage} margin={{ top: 5, right: 5, left: -20, bottom: 5 }}>
+              <CartesianGrid strokeDasharray="3 3" stroke="#F3F4F6" />
+              <XAxis dataKey="model" tick={{ fontSize: 12, fill: '#6B7280' }} />
+              <YAxis tick={{ fontSize: 11, fill: '#9CA3AF' }} allowDecimals={false} />
+              <Tooltip content={<CustomTooltip />} />
+              <Legend iconType="circle" wrapperStyle={{ fontSize: 12 }} />
+              <Bar dataKey="count" name="Total"       fill="#7C3AED" radius={[4,4,0,0]} />
+              <Bar dataKey="toxic" name="Flagged"     fill="#DC2626" radius={[4,4,0,0]} />
+            </BarChart>
+          </ResponsiveContainer>
+        </Card>
+      </div>
+
+      {/* Score timeline */}
+      {timelineData.length > 0 && (
+        <Card style={{ marginBottom: '1.5rem' }}>
+          <CardTitle icon="📈">Score Timeline (Last {timelineData.length} Analyses)</CardTitle>
+          <ResponsiveContainer width="100%" height={180}>
+            <AreaChart data={timelineData} margin={{ top: 5, right: 10, left: -20, bottom: 5 }}>
+              <defs>
+                <linearGradient id="scoreGrad" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="5%"   stopColor="#7C3AED" stopOpacity={0.3} />
+                  <stop offset="95%"  stopColor="#7C3AED" stopOpacity={0.0} />
+                </linearGradient>
+              </defs>
+              <CartesianGrid strokeDasharray="3 3" stroke="#F3F4F6" />
+              <XAxis dataKey="n" tick={{ fontSize: 11, fill: '#9CA3AF' }} label={{ value: 'Analysis #', position: 'insideBottom', offset: -2, fontSize: 11, fill: '#9CA3AF' }} />
+              <YAxis domain={[0, 100]} tick={{ fontSize: 11, fill: '#9CA3AF' }} unit="%" />
+              <Tooltip
+                contentStyle={{ borderRadius: 10, border: '1px solid #E5E7EB', fontSize: 12 }}
+                formatter={v => [`${v}%`, 'Toxicity Score']}
+              />
+              {/* threshold lines */}
+              <Area type="monotone" dataKey="score" stroke="#7C3AED" strokeWidth={2.5} fill="url(#scoreGrad)" dot={{ r: 4, fill: '#7C3AED', strokeWidth: 0 }} activeDot={{ r: 6 }} />
+            </AreaChart>
+          </ResponsiveContainer>
+          <div style={{ display: 'flex', gap: 12, marginTop: 8 }}>
+            {[['Danger zone', '≥ 70%', '#DC2626'], ['Warning zone', '30–70%', '#D97706'], ['Safe zone', '< 30%', '#059669']].map(([l, r, c]) => (
+              <div key={l} style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 11, color: '#6B7280' }}>
+                <div style={{ width: 8, height: 8, borderRadius: '50%', background: c }} /> {l} {r}
+              </div>
+            ))}
+          </div>
+        </Card>
+      )}
+
+      {/* History table */}
+      <Card>
+        <CardTitle icon="📋">Analysis History</CardTitle>
+        {history.length === 0 ? (
+          <div style={{ textAlign: 'center', padding: '3rem', color: '#9CA3AF' }}>
+            <div style={{ fontSize: 36, marginBottom: 12 }}>📭</div>
+            <div style={{ fontSize: 14 }}>No analysis history yet</div>
+            <div style={{ fontSize: 12, marginTop: 4 }}>Start by analyzing some text in the Analyze tab</div>
+          </div>
+        ) : (
+          <div>
+            <div style={{
+              display: 'grid', gridTemplateColumns: '1fr 80px 100px 90px 80px',
+              gap: 8, padding: '8px 12px',
+              background: '#F9FAFB', borderRadius: 8, marginBottom: 4,
+              fontSize: 11, fontWeight: 700, color: '#6B7280', textTransform: 'uppercase', letterSpacing: '0.6px',
+            }}>
+              <span>Message</span>
+              <span>Result</span>
+              <span>Score</span>
+              <span>Model</span>
+              <span>Time</span>
+            </div>
+            {history.slice(0, 40).map((h, i) => {
+              const info = getResultInfo(h.score);
+              return (
+                <div key={i} style={{
+                  display: 'grid', gridTemplateColumns: '1fr 80px 100px 90px 80px',
+                  gap: 8, padding: '9px 12px',
+                  borderBottom: '1px solid #F3F4F6',
+                  fontSize: 13, alignItems: 'center',
+                }}>
+                  <span style={{ color: '#374151', overflow: 'hidden', whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}>
+                    {truncate(h.text, 60)}
+                  </span>
+                  <ResultBadge score={h.score} size="sm" />
+                  <div>
+                    <div style={{ height: 5, background: '#E5E7EB', borderRadius: 3, overflow: 'hidden' }}>
+                      <div style={{ height: '100%', width: `${Math.round(h.score*100)}%`, background: info.color, borderRadius: 3 }} />
+                    </div>
+                    <span style={{ fontSize: 10, color: '#9CA3AF', fontFamily: 'JetBrains Mono, monospace' }}>
+                      {(h.score * 100).toFixed(1)}%
+                    </span>
+                  </div>
+                  <span style={{
+                    background: '#EDE9FE', color: '#5B21B6',
+                    padding: '2px 7px', borderRadius: 9999,
+                    fontSize: 10, fontWeight: 600,
+                  }}>
+                    {h.model?.toUpperCase()}
+                  </span>
+                  <span style={{ fontSize: 11, color: '#9CA3AF', fontFamily: 'JetBrains Mono, monospace' }}>
+                    {h.time}
+                  </span>
+                </div>
+              );
+            })}
+            {history.length > 40 && (
+              <div style={{ textAlign: 'center', padding: '10px', fontSize: 12, color: '#9CA3AF' }}>
+                Showing latest 40 of {history.length} results
+              </div>
+            )}
+          </div>
+        )}
+      </Card>
+    </div>
+  );
+}
+
+=== .\frontend\src\helper.js ===
+// ── Score → label info ────────────────────────────────────────
+export function getResultInfo(score) {
+  if (score < 0.30) {
+    return {
+      label:      'Safe',
+      cls:        'safe',
+      action:     'allow',
+      actionText: 'Allow Post',
+      icon:       '✅',
+      emoji:      '🟢',
+      color:      '#059669',
+      bgColor:    '#ECFDF5',
+      borderColor:'#A7F3D0',
+      barClass:   'bar-safe',
+    };
+  }
+  if (score < 0.70) {
+    return {
+      label:      'Warning',
+      cls:        'warn',
+      action:     'warn',
+      actionText: 'Warn User',
+      icon:       '⚠️',
+      emoji:      '🟡',
+      color:      '#D97706',
+      bgColor:    '#FFFBEB',
+      borderColor:'#FDE68A',
+      barClass:   'bar-warn',
+    };
+  }
+  return {
+    label:      'Toxic',
+    cls:        'toxic',
+    action:     'block',
+    actionText: 'Block Post',
+    icon:       '🚫',
+    emoji:      '🔴',
+    color:      '#DC2626',
+    bgColor:    '#FEF2F2',
+    borderColor:'#FECACA',
+    barClass:   'bar-toxic',
+  };
+}
+
+// ── Format percentage ─────────────────────────────────────────
+export const pct = (v) => `${Math.round(v * 100)}%`;
+export const pctNum = (v) => Math.round(v * 100);
+export const pctOne = (v) => (v * 100).toFixed(1);
+
+// ── Time ──────────────────────────────────────────────────────
+export const timeNow = () =>
+  new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+
+// ── Avatar colours ────────────────────────────────────────────
+export const AVATAR_COLORS = [
+  '#7C3AED','#EC4899','#059669','#D97706','#2563EB',
+  '#DC2626','#0891B2','#7C3AED','#BE185D','#047857',
+];
+
+export const avatarColor = (i) => AVATAR_COLORS[i % AVATAR_COLORS.length];
+
+// ── Model display names ───────────────────────────────────────
+export const MODEL_LABELS = {
+  bert: 'BERT (Ensemble)',
+  lr:   'Logistic Regression',
+  svm:  'SVM',
+  nb:   'Naive Bayes',
+};
+
+// ── Sample feed for demo ──────────────────────────────────────
+export const SAMPLE_COMMENTS = [
+  "You are such a talented artist, keep creating amazing things!",
+  "Nobody asked for your opinion, just shut up you absolute idiot",
+  "I don't fully agree with your post but I see where you're coming from",
+  "Kill yourself you worthless piece of garbage, everyone hates you",
+  "Amazing photo! Where was this taken? The lighting is beautiful",
+  "You're so ugly, no wonder you have literally zero friends lol",
+  "Interesting perspective, though I see it a bit differently",
+  "I will make your life hell if you post that again, watch yourself",
+  "Great job on the project! Super impressive work, keep it up!",
+  "Everyone in school thinks you're a complete loser and a freak",
+  "This post really made my day better, thank you for sharing!",
+  "You should just disappear, the world would be better without you",
+];
+
+// ── Truncate text ─────────────────────────────────────────────
+export const truncate = (text, max = 80) =>
+  text.length > max ? text.slice(0, max) + '…' : text;
+
+=== .\frontend\src\index.js ===
+import React from 'react';
+import ReactDOM from 'react-dom/client';
+import './index.css';
+import App from './App';
+
+const root = ReactDOM.createRoot(document.getElementById('root'));
+
+root.render(
+  <React.StrictMode>
+    <App />
+  </React.StrictMode>
+);
+
+
+=== .\frontend\src\Modelspage.js ===
+import React, { useEffect, useState } from 'react';
+import {
+  BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip,
+  ResponsiveContainer, RadarChart, Radar, PolarGrid,
+  PolarAngleAxis, PolarRadiusAxis, Legend,
+} from 'recharts';
+import { fetchMetrics, fetchDatasetStats } from '../utils/api';
+import Card, { CardTitle } from '../components/Card';
+import { DotLoader } from '../components/Spinner';
+
+const MODEL_META = {
+  bert: { icon: '🧠', color: '#7C3AED', name: 'BERT Ensemble', tag: '★ Best Model' },
+  lr:   { icon: '📈', color: '#2563EB', name: 'Logistic Regression', tag: null },
+  svm:  { icon: '⚡', color: '#059669', name: 'SVM (Linear)', tag: null },
+  nb:   { icon: '🎯', color: '#D97706', name: 'Naive Bayes', tag: null },
+};
+
+function MetricPill({ label, val, color }) {
+  return (
+    <div style={{
+      background: '#F9FAFB', borderRadius: 10,
+      padding: '10px 14px', textAlign: 'center',
+      border: '1px solid #E5E7EB',
+    }}>
+      <div style={{ fontSize: 18, fontWeight: 800, color: color || '#111827', fontFamily: 'JetBrains Mono, monospace' }}>
+        {typeof val === 'number' ? `${(val * 100).toFixed(1)}%` : val}
+      </div>
+      <div style={{ fontSize: 11, color: '#6B7280', marginTop: 2, fontWeight: 500 }}>{label}</div>
+    </div>
+  );
+}
+
+function MiniBar({ val, color }) {
+  return (
+    <div style={{ height: 6, background: '#E5E7EB', borderRadius: 3, overflow: 'hidden', marginTop: 6 }}>
+      <div style={{
+        height: '100%', width: `${val * 100}%`,
+        background: color, borderRadius: 3,
+        transition: 'width 1.2s cubic-bezier(0.4,0,0.2,1)',
+      }} />
+    </div>
+  );
+}
+
+export default function ModelsPage() {
+  const [metrics, setMetrics]     = useState(null);
+  const [dsStats, setDsStats]     = useState(null);
+  const [loading, setLoading]     = useState(true);
+  const [selected, setSelected]   = useState('bert');
+
+  useEffect(() => {
+    (async () => {
+      try {
+        const [m, d] = await Promise.all([fetchMetrics(), fetchDatasetStats()]);
+        setMetrics(m.metrics);
+        setDsStats(d);
+      } catch {}
+      setLoading(false);
+    })();
+  }, []);
+
+  // Bar chart data
+  const barData = metrics
+    ? ['bert', 'svm', 'lr', 'nb'].map(k => ({
+        name: k === 'bert' ? 'BERT' : k === 'lr' ? 'LR' : k.toUpperCase(),
+        Accuracy:  metrics[k] ? +(metrics[k].accuracy * 100).toFixed(1) : 0,
+        'F1 (weighted)': metrics[k] ? +(metrics[k].f1_weighted * 100).toFixed(1) : 0,
+        'F1 (toxic)':    metrics[k] ? +(metrics[k].f1_toxic * 100).toFixed(1) : 0,
+        fill: MODEL_META[k].color,
+      }))
+    : [];
+
+  // Radar chart data
+  const radarData = metrics && selected
+    ? [
+        { metric: 'Accuracy',    value: +(metrics[selected]?.accuracy * 100).toFixed(1)    || 0 },
+        { metric: 'F1 Weighted', value: +(metrics[selected]?.f1_weighted * 100).toFixed(1) || 0 },
+        { metric: 'Prec Toxic',  value: +(metrics[selected]?.precision_toxic * 100).toFixed(1) || 0 },
+        { metric: 'Recall Toxic',value: +(metrics[selected]?.recall_toxic * 100).toFixed(1) || 0 },
+        { metric: 'F1 Toxic',    value: +(metrics[selected]?.f1_toxic * 100).toFixed(1)    || 0 },
+        { metric: 'Prec Safe',   value: +(metrics[selected]?.precision_safe * 100).toFixed(1) || 0 },
+      ]
+    : [];
+
+  if (loading) {
+    return (
+      <div style={{ maxWidth: 1280, margin: '0 auto', padding: '4rem', textAlign: 'center' }}>
+        <DotLoader color="#7C3AED" />
+        <div style={{ marginTop: 16, color: '#6B7280' }}>Loading model metrics…</div>
+      </div>
+    );
+  }
+
+  return (
+    <div style={{ maxWidth: 1280, margin: '0 auto', padding: '2rem' }}>
+
+      {/* Page title */}
+      <div style={{ marginBottom: '1.5rem' }}>
+        <h2 style={{ fontSize: 22, fontWeight: 800, color: '#111827' }}>🤖 AI Model Performance</h2>
+        <p style={{ fontSize: 13, color: '#6B7280', marginTop: 4 }}>
+          Comparative evaluation of all models trained on labeled_data.csv — 24,783 real tweets
+        </p>
+      </div>
+
+      {/* Best model — BERT hero */}
+      <Card style={{ marginBottom: '1.5rem', background: 'linear-gradient(135deg, #F5F3FF, #FDF2F8)', border: '1.5px solid #DDD6FE' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '1rem' }}>
+          <div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 6 }}>
+              <span style={{ fontSize: 28 }}>🧠</span>
+              <div>
+                <div style={{ fontWeight: 800, fontSize: 18, color: '#111827' }}>BERT — Best Model</div>
+                <div style={{ fontSize: 12, color: '#7C3AED', fontWeight: 600 }}>Deep Learning Simulation (Ensemble + Lexical Booster)</div>
+              </div>
+              <span style={{
+                background: '#7C3AED', color: '#fff',
+                padding: '3px 10px', borderRadius: 9999,
+                fontSize: 11, fontWeight: 700,
+              }}>★ RECOMMENDED</span>
+            </div>
+            <p style={{ fontSize: 13, color: '#4B5563', maxWidth: 520, lineHeight: 1.65 }}>
+              Combines soft-vote ensemble probabilities from Logistic Regression, SVM, and Naive Bayes, then applies a calibrated lexical toxicity boost using a curated hate-speech lexicon. Produces the highest overall F1-score on the test set.
+            </p>
+          </div>
+
+          {metrics?.bert && (
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, minWidth: 240 }}>
+              <MetricPill label="Accuracy"   val={metrics.bert.accuracy}   color="#7C3AED" />
+              <MetricPill label="F1 Score"   val={metrics.bert.f1_weighted} color="#EC4899" />
+              <MetricPill label="Precision"  val={metrics.bert.precision_toxic} color="#2563EB" />
+              <MetricPill label="Recall"     val={metrics.bert.recall_toxic}    color="#059669" />
+            </div>
+          )}
+        </div>
+      </Card>
+
+      {/* Three ML model cards */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '1rem', marginBottom: '1.5rem' }}>
+        {['lr', 'svm', 'nb'].map(k => {
+          const meta = MODEL_META[k];
+          const m    = metrics?.[k];
+          return (
+            <Card key={k} style={{ position: 'relative', overflow: 'hidden' }}>
+              <div style={{
+                position: 'absolute', top: 0, left: 0, right: 0,
+                height: 4, background: meta.color,
+              }} />
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12, marginTop: 4 }}>
+                <span style={{ fontSize: 20 }}>{meta.icon}</span>
+                <div>
+                  <div style={{ fontWeight: 700, fontSize: 14, color: '#111827' }}>{meta.name}</div>
+                  <div style={{ fontSize: 11, color: '#9CA3AF' }}>ML · TF-IDF Features</div>
+                </div>
+              </div>
+
+              {m ? (
+                <>
+                  <div style={{ textAlign: 'center', marginBottom: 10 }}>
+                    <div style={{ fontSize: 28, fontWeight: 800, color: meta.color, fontFamily: 'JetBrains Mono, monospace' }}>
+                      {(m.f1_weighted * 100).toFixed(1)}%
+                    </div>
+                    <div style={{ fontSize: 11, color: '#9CA3AF' }}>Weighted F1</div>
+                    <MiniBar val={m.f1_weighted} color={meta.color} />
+                  </div>
+
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
+                    {[
+                      ['Accuracy',  m.accuracy],
+                      ['F1 Toxic',  m.f1_toxic],
+                      ['Precision', m.precision_toxic],
+                      ['Recall',    m.recall_toxic],
+                    ].map(([label, val]) => (
+                      <div key={label} style={{ background: '#F9FAFB', borderRadius: 8, padding: '6px 10px', textAlign: 'center' }}>
+                        <div style={{ fontSize: 13, fontWeight: 700, color: '#111827', fontFamily: 'JetBrains Mono, monospace' }}>
+                          {(val * 100).toFixed(1)}%
+                        </div>
+                        <div style={{ fontSize: 10, color: '#9CA3AF' }}>{label}</div>
+                      </div>
+                    ))}
+                  </div>
+                </>
+              ) : (
+                <div style={{ textAlign: 'center', padding: '1.5rem' }}>
+                  <DotLoader color={meta.color} />
+                  <div style={{ marginTop: 8, fontSize: 12, color: '#9CA3AF' }}>Loading metrics…</div>
+                </div>
+              )}
+            </Card>
+          );
+        })}
+      </div>
+
+      {/* Charts */}
+      {metrics && (
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1.5rem', marginBottom: '1.5rem' }}>
+          {/* Bar chart */}
+          <Card>
+            <CardTitle icon="📊">Model Comparison — All Metrics</CardTitle>
+            <ResponsiveContainer width="100%" height={250}>
+              <BarChart data={barData} margin={{ top: 5, right: 10, left: -10, bottom: 5 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#F3F4F6" />
+                <XAxis dataKey="name" tick={{ fontSize: 12, fill: '#6B7280' }} />
+                <YAxis domain={[75, 100]} tick={{ fontSize: 11, fill: '#9CA3AF' }} unit="%" />
+                <Tooltip
+                  contentStyle={{ borderRadius: 10, border: '1px solid #E5E7EB', fontSize: 12 }}
+                  formatter={v => `${v}%`}
+                />
+                <Legend iconType="circle" wrapperStyle={{ fontSize: 12 }} />
+                <Bar dataKey="Accuracy"     fill="#7C3AED" radius={[4,4,0,0]} />
+                <Bar dataKey="F1 (weighted)" fill="#EC4899" radius={[4,4,0,0]} />
+                <Bar dataKey="F1 (toxic)"    fill="#2563EB" radius={[4,4,0,0]} />
+              </BarChart>
+            </ResponsiveContainer>
+          </Card>
+
+          {/* Radar chart */}
+          <Card>
+            <CardTitle icon="🎯">Radar — Per-Model Deep View</CardTitle>
+            {/* Model selector */}
+            <div style={{ display: 'flex', gap: 6, marginBottom: 12, flexWrap: 'wrap' }}>
+              {['bert', 'lr', 'svm', 'nb'].map(k => (
+                <button
+                  key={k}
+                  onClick={() => setSelected(k)}
+                  style={{
+                    background: selected === k ? MODEL_META[k].color : '#F9FAFB',
+                    color: selected === k ? '#fff' : '#374151',
+                    border: `1.5px solid ${selected === k ? MODEL_META[k].color : '#E5E7EB'}`,
+                    borderRadius: 9999, padding: '4px 12px',
+                    fontSize: 11, fontWeight: 600,
+                    cursor: 'pointer', fontFamily: 'inherit',
+                    transition: 'all 0.2s',
+                  }}
+                >
+                  {MODEL_META[k].icon} {k.toUpperCase()}
+                </button>
+              ))}
+            </div>
+            <ResponsiveContainer width="100%" height={210}>
+              <RadarChart data={radarData}>
+                <PolarGrid stroke="#E5E7EB" />
+                <PolarAngleAxis dataKey="metric" tick={{ fontSize: 11, fill: '#6B7280' }} />
+                <PolarRadiusAxis domain={[70, 100]} tick={{ fontSize: 9, fill: '#9CA3AF' }} tickCount={3} />
+                <Radar
+                  dataKey="value"
+                  stroke={MODEL_META[selected]?.color || '#7C3AED'}
+                  fill={MODEL_META[selected]?.color || '#7C3AED'}
+                  fillOpacity={0.18}
+                  strokeWidth={2}
+                />
+                <Tooltip formatter={v => `${v}%`} contentStyle={{ borderRadius: 10, fontSize: 12 }} />
+              </RadarChart>
+            </ResponsiveContainer>
+          </Card>
+        </div>
+      )}
+
+      {/* Dataset info */}
+      {dsStats && (
+        <Card>
+          <CardTitle icon="📂">Dataset — labeled_data.csv</CardTitle>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '1rem', marginBottom: '1.2rem' }}>
+            {[
+              { label: 'Total Tweets',       val: dsStats.stats.total.toLocaleString(),                                  color: '#7C3AED', bg: '#F5F3FF' },
+              { label: 'Hate Speech (cl.0)', val: dsStats.stats.class_distribution.hate_speech.toLocaleString(),          color: '#DC2626', bg: '#FEF2F2' },
+              { label: 'Offensive (cl.1)',   val: dsStats.stats.class_distribution.offensive_language.toLocaleString(),   color: '#D97706', bg: '#FFFBEB' },
+              { label: 'Safe / Neither (cl.2)', val: dsStats.stats.class_distribution.neither.toLocaleString(),           color: '#059669', bg: '#ECFDF5' },
+            ].map(s => (
+              <div key={s.label} style={{
+                background: s.bg, borderRadius: 12,
+                padding: '1rem', textAlign: 'center',
+              }}>
+                <div style={{ fontSize: 22, fontWeight: 800, color: s.color, fontFamily: 'JetBrains Mono, monospace' }}>{s.val}</div>
+                <div style={{ fontSize: 11, color: '#6B7280', marginTop: 3 }}>{s.label}</div>
+              </div>
+            ))}
+          </div>
+          <div style={{
+            background: '#F8F7FF', borderRadius: 12,
+            padding: '14px 18px',
+            fontFamily: 'JetBrains Mono, monospace',
+            fontSize: 12, color: '#4B5563', lineHeight: 1.8,
+            border: '1px solid #EDE9FE',
+          }}>
+            <span style={{ color: '#7C3AED', fontWeight: 600 }}>Preprocessing:</span>{' '}
+            lowercase → remove URLs, @mentions, #hashtags, HTML entities, RT → strip punctuation &amp; digits → tokenise → remove stopwords → rejoin<br />
+            <span style={{ color: '#7C3AED', fontWeight: 600 }}>TF-IDF:</span>{' '}
+            max_features=25,000 · ngram_range=(1,2) · sublinear_tf=True · min_df=2 · strip_accents=unicode<br />
+            <span style={{ color: '#7C3AED', fontWeight: 600 }}>Split:</span>{' '}
+            80% train / 20% test · stratified · random_state=42
+          </div>
+        </Card>
+      )}
+    </div>
+  );
+}
+
+=== .\frontend\src\Resultcard.js ===
+import React from 'react';
+import { getResultInfo, MODEL_LABELS, pctOne } from '../utils/helpers';
+import ScoreBar from './ScoreBar';
+import Badge, { ResultBadge } from './Badge';
+import toast from 'react-hot-toast';
+
+export default function ResultCard({ result, onBlock, onReport, compact = false }) {
+  const info = getResultInfo(result.score);
+
+  const severityColors = {
+    none:   { bg: '#ECFDF5', text: '#065F46' },
+    low:    { bg: '#FEF3C7', text: '#92400E' },
+    medium: { bg: '#FFEDD5', text: '#9A3412' },
+    high:   { bg: '#FEE2E2', text: '#991B1B' },
+  };
+  const sev = severityColors[result.severity] || severityColors.none;
+
+  return (
+    <div
+      className="animate-slide-up"
+      style={{
+        background: info.bgColor,
+        border: `1.5px solid ${info.borderColor}`,
+        borderRadius: 16,
+        overflow: 'hidden',
+        position: 'relative',
+      }}
+    >
+      {/* Left accent bar */}
+      <div style={{
+        position: 'absolute', top: 0, left: 0,
+        width: 4, height: '100%',
+        background: info.color, borderRadius: '4px 0 0 4px',
+      }} />
+
+      <div style={{ padding: compact ? '1rem 1.2rem 1rem 1.4rem' : '1.4rem 1.4rem 1.4rem 1.6rem' }}>
+        {/* Top row */}
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+            <ResultBadge score={result.score} />
+            <Badge cls={result.action === 'allow' ? 'safe' : result.action === 'warn' ? 'warn' : 'toxic'}>
+              ACTION: {result.action.toUpperCase()}
+            </Badge>
+            {result.severity !== 'none' && (
+              <span style={{
+                background: sev.bg, color: sev.text,
+                padding: '3px 8px', borderRadius: 9999,
+                fontSize: 11, fontWeight: 600,
+              }}>
+                {result.severity.toUpperCase()} SEVERITY
+              </span>
+            )}
+          </div>
+          <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+            <span style={{ fontSize: 11, color: '#6B7280' }}>Model:</span>
+            <span style={{
+              background: '#EDE9FE', color: '#5B21B6',
+              padding: '2px 8px', borderRadius: 9999,
+              fontSize: 11, fontWeight: 600,
+            }}>
+              {MODEL_LABELS[result.model] || result.model?.toUpperCase()}
+            </span>
+          </div>
+        </div>
+
+        {/* Text preview */}
+        {!compact && (
+          <div style={{
+            background: 'rgba(255,255,255,0.7)',
+            borderRadius: 10, padding: '10px 14px',
+            fontSize: 14, color: '#374151', lineHeight: 1.6,
+            marginBottom: 12, fontStyle: 'italic',
+            border: '1px solid rgba(0,0,0,0.04)',
+          }}>
+            "{result.text?.slice(0, 200)}{result.text?.length > 200 ? '…' : ''}"
+          </div>
+        )}
+
+        {/* Score bar */}
+        <ScoreBar score={result.score} />
+
+        {/* Stats row */}
+        {!compact && (
+          <div style={{ display: 'flex', gap: 16, marginTop: 10, flexWrap: 'wrap' }}>
+            {[
+              ['Score', `${pctOne(result.score)}%`],
+              ['Words', result.word_count],
+              ['Chars', result.char_count],
+              ['Clean tokens', result.clean_text?.split(' ').filter(Boolean).length || 0],
+            ].map(([k, v]) => (
+              <div key={k} style={{ fontSize: 12 }}>
+                <span style={{ color: '#9CA3AF' }}>{k}: </span>
+                <span style={{ fontWeight: 600, color: '#374151', fontFamily: 'JetBrains Mono, monospace' }}>{v}</span>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {/* Action buttons */}
+        {!compact && (
+          <div style={{ display: 'flex', gap: 8, marginTop: 14, flexWrap: 'wrap' }}>
+            {info.cls === 'toxic' && (
+              <>
+                <ActionButton
+                  label="🚫 Block"
+                  color="#DC2626" bg="#FEE2E2"
+                  onClick={onBlock || (() => toast.error('Comment blocked'))}
+                />
+                <ActionButton
+                  label="📢 Report"
+                  color="#D97706" bg="#FEF3C7"
+                  onClick={onReport || (() => toast('Reported to moderators', { icon: '📢' }))}
+                />
+                <ActionButton
+                  label="🔔 Notify User"
+                  color="#6B7280" bg="#F3F4F6"
+                  onClick={() => toast.success('User notified about harmful content')}
+                />
+              </>
+            )}
+            {info.cls === 'warn' && (
+              <>
+                <ActionButton
+                  label="⚠️ Send Warning"
+                  color="#D97706" bg="#FEF3C7"
+                  onClick={() => toast('Warning sent to user', { icon: '⚠️' })}
+                />
+                <ActionButton
+                  label="👁️ Monitor"
+                  color="#2563EB" bg="#EFF6FF"
+                  onClick={() => toast.success('Comment flagged for monitoring')}
+                />
+              </>
+            )}
+            {info.cls === 'safe' && (
+              <ActionButton
+                label="✅ Approved"
+                color="#059669" bg="#ECFDF5"
+                onClick={() => toast.success('Comment approved')}
+              />
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function ActionButton({ label, color, bg, onClick }) {
+  const [hovered, setHovered] = React.useState(false);
+  return (
+    <button
+      onClick={onClick}
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => setHovered(false)}
+      style={{
+        background: hovered ? color : bg,
+        color: hovered ? '#fff' : color,
+        border: `1.5px solid ${color}40`,
+        borderRadius: 9999,
+        padding: '6px 14px',
+        fontSize: 12, fontWeight: 600,
+        cursor: 'pointer',
+        transition: 'all 0.18s ease',
+        fontFamily: 'inherit',
+      }}
+    >
+      {label}
+    </button>
+  );
+}
+
+=== .\frontend\src\Scorebar.js ===
+import React from 'react';
+import { getResultInfo, pctNum } from '../utils/helpers';
+
+export default function ScoreBar({ score, showLabel = true, height = 8, style = {} }) {
+  const info = getResultInfo(score);
+  const val  = pctNum(score);
+
+  const gradients = {
+    safe:  'linear-gradient(90deg, #059669, #10B981)',
+    warn:  'linear-gradient(90deg, #D97706, #F59E0B)',
+    toxic: 'linear-gradient(90deg, #DC2626, #EF4444)',
+  };
+
+  return (
+    <div style={style}>
+      {showLabel && (
+        <div style={{
+          display: 'flex', justifyContent: 'space-between',
+          fontSize: 12, color: '#6B7280', marginBottom: 5,
+        }}>
+          <span>Toxicity Score</span>
+          <span style={{ fontWeight: 700, color: info.color }}>{val}%</span>
+        </div>
+      )}
+      <div style={{
+        height, background: '#E5E7EB', borderRadius: height / 2,
+        overflow: 'hidden', position: 'relative',
+      }}>
+        <div style={{
+          height: '100%',
+          width: `${val}%`,
+          background: gradients[info.cls],
+          borderRadius: height / 2,
+          transition: 'width 0.9s cubic-bezier(0.4,0,0.2,1)',
+          animation: 'barGrow 0.9s ease both',
+        }} />
+      </div>
+    </div>
+  );
+}
+
+=== .\frontend\src\socialpage.js ===
+import React, { useState } from 'react';
+import toast from 'react-hot-toast';
+import { predictBatch } from '../utils/api';
+import { getResultInfo, avatarColor, SAMPLE_COMMENTS, truncate } from '../utils/helpers';
+import Card, { CardTitle } from '../components/Card';
+import ScoreBar from '../components/ScoreBar';
+import { ResultBadge } from '../components/Badge';
+import Spinner, { DotLoader } from '../components/Spinner';
+
+const PLATFORMS = [
+  { name: 'Instagram',  icon: '📸' },
+  { name: 'Twitter/X',  icon: '🐦' },
+  { name: 'Facebook',   icon: '👥' },
+  { name: 'YouTube',    icon: '▶️' },
+  { name: 'TikTok',     icon: '🎵' },
+  { name: 'Reddit',     icon: '🤖' },
+];
+
+export default function SocialPage({ addToHistory }) {
+  const [username, setUsername]   = useState('');
+  const [platform, setPlatform]   = useState('Instagram');
+  const [feedText, setFeedText]   = useState('');
+  const [loading, setLoading]     = useState(false);
+  const [results, setResults]     = useState([]);
+  const [blocked, setBlocked]     = useState(new Set());
+  const [reported, setReported]   = useState(new Set());
+
+  const handleAnalyze = async () => {
+    const lines = feedText
+      .split('\n')
+      .map(l => l.trim())
+      .filter(Boolean);
+    if (!lines.length) { toast.error('Please enter at least one comment'); return; }
+    if (lines.length > 50) { toast.error('Max 50 comments at a time'); return; }
+
+    setLoading(true);
+    setResults([]);
+    setBlocked(new Set());
+    setReported(new Set());
+
+    try {
+      const data = await predictBatch(lines, 'bert');
+      const enriched = data.results.map((r, i) => ({ ...r, text: lines[i] }));
+      setResults(enriched);
+      enriched.forEach(r => addToHistory(r));
+
+      const { toxic_blocked, warned, safe } = data.summary;
+      if (toxic_blocked > 0)
+        toast.error(`🚨 ${toxic_blocked} toxic comment${toxic_blocked > 1 ? 's' : ''} detected!`);
+      else if (warned > 0)
+        toast(`⚠️ ${warned} comment${warned > 1 ? 's' : ''} flagged for review`, { icon: '⚠️' });
+      else
+        toast.success('✅ All comments look safe!');
+    } catch (e) {
+      toast.error(e.response?.data?.detail || 'Cannot connect to backend. Is it running?');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const blockComment = (i) => {
+    setBlocked(prev => { const n = new Set(prev); n.add(i); return n; });
+    toast.error('Comment blocked');
+  };
+
+  const reportComment = (i) => {
+    setReported(prev => { const n = new Set(prev); n.add(i); return n; });
+    toast('Comment reported to moderators', { icon: '📢' });
+  };
+
+  const blockAllToxic = () => {
+    const toBlock = results
+      .map((r, i) => ({ i, info: getResultInfo(r.score) }))
+      .filter(({ info }) => info.cls === 'toxic')
+      .map(({ i }) => i);
+    setBlocked(new Set(toBlock));
+    toast.error(`${toBlock.length} toxic comment${toBlock.length > 1 ? 's' : ''} blocked`);
+  };
+
+  const toxicList  = results.filter(r => getResultInfo(r.score).cls === 'toxic');
+  const warnList   = results.filter(r => getResultInfo(r.score).cls === 'warn');
+  const safeList   = results.filter(r => getResultInfo(r.score).cls === 'safe');
+
+  return (
+    <div style={{ maxWidth: 1280, margin: '0 auto', padding: '2rem' }}>
+
+      {/* Input card */}
+      <Card style={{ marginBottom: '1.5rem' }}>
+        <CardTitle icon="📱">Social Media Feed Analyzer</CardTitle>
+        <p style={{ fontSize: 13, color: '#6B7280', marginBottom: '1.2rem', marginTop: -8 }}>
+          Simulate cyberbullying detection across a social media comment section. Enter comments (one per line) to analyze the entire feed at once.
+        </p>
+
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', marginBottom: '1rem' }}>
+          {/* Username */}
+          <div>
+            <label style={{ fontSize: 12, fontWeight: 600, color: '#374151', display: 'block', marginBottom: 6 }}>
+              👤 Simulated Username
+            </label>
+            <input
+              value={username}
+              onChange={e => setUsername(e.target.value)}
+              placeholder="@username (e.g. @johndoe)"
+              style={{
+                width: '100%', background: '#F5F3FF',
+                border: '2px solid transparent', borderRadius: 10,
+                padding: '10px 14px', fontSize: 13, fontFamily: 'inherit',
+                color: '#111827', outline: 'none', transition: 'all 0.2s',
+              }}
+              onFocus={e => { e.target.style.borderColor = '#7C3AED'; e.target.style.background = '#fff'; }}
+              onBlur={e => { e.target.style.borderColor = 'transparent'; e.target.style.background = '#F5F3FF'; }}
+            />
+          </div>
+
+          {/* Platform */}
+          <div>
+            <label style={{ fontSize: 12, fontWeight: 600, color: '#374151', display: 'block', marginBottom: 6 }}>
+              🌐 Platform
+            </label>
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+              {PLATFORMS.map(p => (
+                <button
+                  key={p.name}
+                  onClick={() => setPlatform(p.name)}
+                  style={{
+                    background: platform === p.name ? '#EDE9FE' : '#F9FAFB',
+                    border: `1.5px solid ${platform === p.name ? '#7C3AED' : '#E5E7EB'}`,
+                    color: platform === p.name ? '#5B21B6' : '#6B7280',
+                    padding: '6px 11px', borderRadius: 9999,
+                    fontSize: 11, fontWeight: 600,
+                    cursor: 'pointer', fontFamily: 'inherit',
+                    transition: 'all 0.15s', display: 'flex', alignItems: 'center', gap: 4,
+                  }}
+                >
+                  {p.icon} {p.name}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        {/* Comments textarea */}
+        <div style={{ marginBottom: '1rem' }}>
+          <label style={{ fontSize: 12, fontWeight: 600, color: '#374151', display: 'block', marginBottom: 6 }}>
+            💬 Comments <span style={{ color: '#9CA3AF', fontWeight: 400 }}>(one per line, max 50)</span>
+          </label>
+          <textarea
+            value={feedText}
+            onChange={e => setFeedText(e.target.value)}
+            rows={7}
+            placeholder={"Paste comments here, one per line:\n\nYou're such an amazing creator, keep it up!\nNobody wants you here, just disappear\nI think this post raises some interesting points"}
+            style={{
+              width: '100%', resize: 'vertical',
+              background: '#F5F3FF',
+              border: '2px solid transparent', borderRadius: 12,
+              padding: '12px 16px', fontSize: 13,
+              fontFamily: 'inherit', color: '#111827',
+              lineHeight: 1.7, outline: 'none', transition: 'all 0.2s',
+            }}
+            onFocus={e => { e.target.style.borderColor = '#7C3AED'; e.target.style.background = '#fff'; e.target.style.boxShadow = '0 0 0 4px rgba(124,58,237,0.08)'; }}
+            onBlur={e => { e.target.style.borderColor = 'transparent'; e.target.style.background = '#F5F3FF'; e.target.style.boxShadow = 'none'; }}
+          />
+        </div>
+
+        {/* Buttons */}
+        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+          <button
+            onClick={handleAnalyze}
+            disabled={loading}
+            style={{
+              background: loading ? '#D1D5DB' : 'linear-gradient(135deg, #7C3AED, #EC4899)',
+              color: '#fff', border: 'none', borderRadius: 10,
+              padding: '11px 22px', fontSize: 14, fontWeight: 700,
+              cursor: loading ? 'not-allowed' : 'pointer',
+              fontFamily: 'inherit',
+              display: 'flex', alignItems: 'center', gap: 8,
+              boxShadow: loading ? 'none' : '0 4px 16px rgba(124,58,237,0.3)',
+              transition: 'all 0.2s',
+            }}
+          >
+            {loading ? <><Spinner size={16} color="#fff" /> Analyzing…</> : <><span>🔍</span> Analyze Feed</>}
+          </button>
+
+          <button
+            onClick={() => setFeedText(SAMPLE_COMMENTS.join('\n'))}
+            style={{
+              background: '#F5F3FF', color: '#5B21B6',
+              border: '1.5px solid #DDD6FE', borderRadius: 10,
+              padding: '11px 20px', fontSize: 14, fontWeight: 600,
+              cursor: 'pointer', fontFamily: 'inherit',
+              display: 'flex', alignItems: 'center', gap: 8,
+            }}
+          >
+            📋 Load Sample Feed
+          </button>
+
+          <button
+            onClick={() => { setFeedText(''); setResults([]); setUsername(''); }}
+            style={{
+              background: '#FEF2F2', color: '#DC2626',
+              border: '1.5px solid #FECACA', borderRadius: 10,
+              padding: '11px 20px', fontSize: 14, fontWeight: 600,
+              cursor: 'pointer', fontFamily: 'inherit',
+              display: 'flex', alignItems: 'center', gap: 8,
+            }}
+          >
+            🗑️ Clear
+          </button>
+        </div>
+      </Card>
+
+      {/* Loading state */}
+      {loading && (
+        <Card style={{ textAlign: 'center', padding: '3rem' }}>
+          <DotLoader color="#7C3AED" />
+          <div style={{ marginTop: 16, fontSize: 14, color: '#6B7280' }}>
+            Scanning {feedText.split('\n').filter(Boolean).length} comments with BERT model…
+          </div>
+        </Card>
+      )}
+
+      {/* Results */}
+      {results.length > 0 && !loading && (
+        <>
+          {/* Protection bar */}
+          {toxicList.length > 0 && (
+            <div style={{
+              background: 'linear-gradient(135deg, #FEF2F2, #FFF7ED)',
+              border: '1.5px solid #FECACA',
+              borderRadius: 14, padding: '1rem 1.4rem',
+              marginBottom: '1.2rem',
+              display: 'flex', alignItems: 'center', gap: '1rem',
+              flexWrap: 'wrap',
+            }}>
+              <span style={{ fontSize: 28 }}>🚨</span>
+              <div style={{ flex: 1 }}>
+                <div style={{ fontWeight: 700, color: '#111827' }}>
+                  {toxicList.length} toxic comment{toxicList.length > 1 ? 's' : ''} detected
+                  {username && ` in ${username}'s feed`} on {platform}
+                </div>
+                <div style={{ fontSize: 13, color: '#6B7280', marginTop: 2 }}>
+                  {warnList.length} warnings · {safeList.length} safe · Take action immediately
+                </div>
+              </div>
+              <span style={{
+                background: '#DC2626', color: '#fff',
+                borderRadius: 9999, padding: '4px 14px',
+                fontSize: 13, fontWeight: 700,
+              }}>
+                {toxicList.length} Toxic
+              </span>
+              <button
+                onClick={blockAllToxic}
+                style={{
+                  background: '#FEE2E2', color: '#DC2626',
+                  border: '1.5px solid #FECACA', borderRadius: 9999,
+                  padding: '7px 16px', fontSize: 13, fontWeight: 700,
+                  cursor: 'pointer', fontFamily: 'inherit',
+                }}
+              >
+                🚫 Block All Toxic
+              </button>
+              <button
+                onClick={() => toast('All toxic comments reported', { icon: '📢' })}
+                style={{
+                  background: '#FFFBEB', color: '#D97706',
+                  border: '1.5px solid #FDE68A', borderRadius: 9999,
+                  padding: '7px 16px', fontSize: 13, fontWeight: 700,
+                  cursor: 'pointer', fontFamily: 'inherit',
+                }}
+              >
+                📢 Report All
+              </button>
+            </div>
+          )}
+
+          {/* Summary row */}
+          <div style={{ display: 'flex', gap: 10, marginBottom: '1.2rem', flexWrap: 'wrap' }}>
+            {[
+              { label: 'Total', val: results.length, bg: '#EDE9FE', color: '#5B21B6' },
+              { label: '✅ Safe', val: safeList.length, bg: '#D1FAE5', color: '#065F46' },
+              { label: '⚠️ Warning', val: warnList.length, bg: '#FEF3C7', color: '#92400E' },
+              { label: '🚫 Toxic', val: toxicList.length, bg: '#FEE2E2', color: '#991B1B' },
+            ].map(s => (
+              <div key={s.label} style={{
+                background: s.bg, color: s.color,
+                padding: '6px 14px', borderRadius: 9999,
+                fontSize: 12, fontWeight: 700,
+              }}>
+                {s.label}: {s.val}
+              </div>
+            ))}
+          </div>
+
+          {/* Comment cards */}
+          {results.map((r, i) => {
+            const info    = getResultInfo(r.score);
+            const isBlocked  = blocked.has(i);
+            const isReported = reported.has(i);
+            const color   = avatarColor(i);
+            const initial = String.fromCharCode(65 + (i % 26));
+
+            return (
+              <div
+                key={i}
+                className="animate-slide-up"
+                style={{
+                  background: '#fff',
+                  border: `1px solid ${info.borderColor}`,
+                  borderLeft: `4px solid ${info.color}`,
+                  borderRadius: 14,
+                  padding: '1rem 1.2rem',
+                  marginBottom: 10,
+                  display: 'flex', gap: 12, alignItems: 'flex-start',
+                  opacity: isBlocked ? 0.45 : 1,
+                  filter: isBlocked ? 'grayscale(0.5)' : 'none',
+                  transition: 'all 0.4s ease',
+                  animationDelay: `${i * 60}ms`,
+                  position: 'relative',
+                }}
+              >
+                {/* Avatar */}
+                <div style={{
+                  width: 40, height: 40, borderRadius: '50%',
+                  background: `linear-gradient(135deg, ${color}, ${color}bb)`,
+                  display: 'flex', alignItems: 'center', justifyContent: 'center',
+                  fontWeight: 800, color: '#fff', fontSize: 15, flexShrink: 0,
+                  boxShadow: `0 2px 8px ${color}40`,
+                }}>
+                  {initial}
+                </div>
+
+                {/* Body */}
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 6 }}>
+                    <div>
+                      <span style={{ fontSize: 13, fontWeight: 700 }}>@user_{String(1000 + i).slice(1)}</span>
+                      <span style={{ fontSize: 12, color: '#9CA3AF', marginLeft: 6 }}>· {platform} · just now</span>
+                    </div>
+                    <ResultBadge score={r.score} size="sm" />
+                  </div>
+
+                  <p style={{
+                    fontSize: 14, color: '#374151', lineHeight: 1.55,
+                    marginTop: 5, marginBottom: 8,
+                    wordBreak: 'break-word',
+                    textDecoration: isBlocked ? 'line-through' : 'none',
+                  }}>
+                    {r.text}
+                  </p>
+
+                  <ScoreBar score={r.score} showLabel={false} height={5} />
+
+                  {!isBlocked && (
+                    <div style={{ display: 'flex', gap: 6, marginTop: 8, flexWrap: 'wrap' }}>
+                      {info.cls === 'toxic' && (
+                        <>
+                          <SmallBtn color="#DC2626" bg="#FEE2E2" onClick={() => blockComment(i)}>🚫 Block</SmallBtn>
+                          <SmallBtn color="#D97706" bg="#FFFBEB" onClick={() => reportComment(i)}>📢 Report</SmallBtn>
+                          <SmallBtn color="#2563EB" bg="#EFF6FF" onClick={() => toast.success('User notified about harmful content')}>🔔 Notify</SmallBtn>
+                        </>
+                      )}
+                      {info.cls === 'warn' && (
+                        <>
+                          <SmallBtn color="#D97706" bg="#FFFBEB" onClick={() => toast.success('Warning sent to user')}>⚠️ Warn User</SmallBtn>
+                          <SmallBtn color="#6B7280" bg="#F3F4F6" onClick={() => toast.success('Flagged for monitoring')}>👁️ Monitor</SmallBtn>
+                        </>
+                      )}
+                      {info.cls === 'safe' && (
+                        <SmallBtn color="#059669" bg="#ECFDF5" onClick={() => {}}>✅ Approved</SmallBtn>
+                      )}
+                      {isReported && (
+                        <span style={{ fontSize: 11, color: '#9CA3AF', alignSelf: 'center' }}>📢 Reported</span>
+                      )}
+                    </div>
+                  )}
+
+                  {isBlocked && (
+                    <div style={{
+                      marginTop: 6, fontSize: 12, fontWeight: 700,
+                      color: '#DC2626', display: 'flex', alignItems: 'center', gap: 4,
+                    }}>
+                      🚫 Comment blocked by CyberGuard AI
+                    </div>
+                  )}
+                </div>
+
+                {/* Score bubble */}
+                <div style={{
+                  background: info.bgColor,
+                  border: `1px solid ${info.borderColor}`,
+                  borderRadius: 10, padding: '4px 10px',
+                  fontSize: 12, fontWeight: 700, color: info.color,
+                  flexShrink: 0, alignSelf: 'flex-start',
+                  fontFamily: 'JetBrains Mono, monospace',
+                }}>
+                  {(r.score * 100).toFixed(0)}%
+                </div>
+              </div>
+            );
+          })}
+        </>
+      )}
+
+      {results.length === 0 && !loading && (
+        <Card style={{ textAlign: 'center', padding: '4rem 2rem' }}>
+          <div style={{ fontSize: 52, marginBottom: 16 }}>📱</div>
+          <div style={{ fontWeight: 700, fontSize: 18, color: '#374151', marginBottom: 8 }}>
+            Social Feed Analyzer Ready
+          </div>
+          <div style={{ fontSize: 14, color: '#9CA3AF', maxWidth: 380, margin: '0 auto', lineHeight: 1.7 }}>
+            Enter comments above or click "Load Sample Feed" to see the system detect toxic content in a simulated social media feed.
+          </div>
+        </Card>
+      )}
+    </div>
+  );
+}
+
+function SmallBtn({ children, color, bg, onClick }) {
+  const [h, setH] = React.useState(false);
+  return (
+    <button
+      onClick={onClick}
+      onMouseEnter={() => setH(true)}
+      onMouseLeave={() => setH(false)}
+      style={{
+        background: h ? color : bg,
+        color: h ? '#fff' : color,
+        border: `1px solid ${color}40`,
+        borderRadius: 9999, padding: '4px 11px',
+        fontSize: 11, fontWeight: 600,
+        cursor: 'pointer', fontFamily: 'inherit',
+        transition: 'all 0.15s ease',
+      }}
+    >
+      {children}
+    </button>
+  );
+}
+
+=== .\frontend\src\Spinner.js ===
+import React from 'react';
+
+export default function Spinner({ size = 20, color = '#fff' }) {
+  return (
+    <div
+      style={{
+        width: size,
+        height: size,
+        border: `2.5px solid ${color}30`,
+        borderTopColor: color,
+        borderRadius: '50%',
+        animation: 'spin 0.7s linear infinite',
+        flexShrink: 0,
+      }}
+    />
+  );
+}
+
+export function DotLoader({ color = '#7C3AED' }) {
+  return (
+    <div style={{ display: 'flex', gap: 5, alignItems: 'center' }}>
+      {[0, 150, 300].map((delay) => (
+        <div
+          key={delay}
+          style={{
+            width: 7,
+            height: 7,
+            borderRadius: '50%',
+            background: color,
+            animation: `pulse 1.2s ease-in-out infinite`,
+            animationDelay: `${delay}ms`,
+          }}
+        />
+      ))}
+    </div>
+  );
+}

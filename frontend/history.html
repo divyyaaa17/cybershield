@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>History - CyberShield</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <header class="site-header">
+    <nav class="nav">
+      <a class="brand" href="detect.html"><span class="brand-mark">CS</span> CyberShield</a>
+      <div class="nav-links">
+        <a href="detect.html">Detection</a>
+        <a href="history.html">History</a>
+        <a href="social.html">Social Feed</a>
+        <a href="report.html">Reports</a>
+        <a href="profile.html">Profile</a>
+        <button onclick="logout()">Logout</button>
+      </div>
+    </nav>
+  </header>
+  <main class="page">
+    <section class="panel">
+      <div class="actions" style="justify-content:space-between;">
+        <h1>Prediction History</h1>
+        <button id="clearHistory" class="btn danger">Clear History</button>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>User Message</th><th>Prediction</th><th>Toxicity Score</th><th>Action Taken</th><th>Date and Time</th></tr></thead>
+          <tbody id="historyTable"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+  <script src="js/common.js"></script>
+  <script src="js/history.js"></script>
+</body>
+</html>

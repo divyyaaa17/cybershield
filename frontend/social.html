@@ -1,0 +1,758 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Social Feed Analyzer – CyberShield</title>
+  <!-- Font Awesome 6 (free) for icons, optional but adds polish -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0-beta3/css/all.min.css" />
+  <style>
+    /* ── Base Reset & Global ─────────────────────────── */
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+      font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+    }
+
+    body {
+      background: #f5f5fb;
+      display: flex;
+      flex-direction: column;
+      min-height: 100vh;
+    }
+
+    /* ── Navbar (Modern Clean) ───────────────────────── */
+    .navbar {
+      background: #fff;
+      backdrop-filter: blur(0px);
+      padding: 0.85rem 2rem;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-bottom: 1px solid #e5e7eb;
+      position: sticky;
+      top: 0;
+      z-index: 100;
+      flex-wrap: wrap;
+    }
+    .logo {
+      font-size: 1.55rem;
+      font-weight: 800;
+      background: linear-gradient(135deg, #6366f1, #a855f7);
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+      letter-spacing: -0.3px;
+    }
+    .nav-links {
+      display: flex;
+      gap: 1.6rem;
+      list-style: none;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+    .nav-links a {
+      text-decoration: none;
+      font-weight: 600;
+      color: #6b7280;
+      transition: 0.2s;
+      font-size: 0.95rem;
+    }
+    .nav-links a:hover, .nav-links a.active {
+      color: #6366f1;
+    }
+    .nav-links .btn-nav {
+      background: linear-gradient(135deg, #6366f1, #a855f7);
+      color: #fff !important;
+      padding: 0.45rem 1rem;
+      border-radius: 30px;
+    }
+    .hamburger {
+      display: none;
+      flex-direction: column;
+      cursor: pointer;
+      gap: 5px;
+    }
+    .hamburger span {
+      width: 25px;
+      height: 3px;
+      background: #374151;
+      border-radius: 3px;
+    }
+    @media (max-width: 720px) {
+      .nav-links {
+        display: none;
+        width: 100%;
+        flex-direction: column;
+        padding: 1rem 0;
+        gap: 0.8rem;
+      }
+      .nav-links.show {
+        display: flex;
+      }
+      .hamburger {
+        display: flex;
+      }
+      .navbar {
+        padding: 0.85rem 1.2rem;
+      }
+    }
+
+    /* ── Feed Layout ────────────────────────────────── */
+    .feed-page-wrapper {
+      max-width: 900px;
+      margin: 1.5rem auto;
+      padding: 0 1.5rem 2rem;
+    }
+    .feed-title {
+      font-size: 1.8rem;
+      font-weight: 800;
+      color: #111;
+      letter-spacing: -0.3px;
+      margin-bottom: 0.3rem;
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+    }
+    .feed-subtitle {
+      font-size: 0.88rem;
+      color: #6b7280;
+      margin-bottom: 1.6rem;
+      border-left: 3px solid #a855f7;
+      padding-left: 0.7rem;
+    }
+
+    /* Cards */
+    .feed-input-card {
+      background: #fff;
+      border-radius: 24px;
+      padding: 1.8rem;
+      box-shadow: 0 8px 20px rgba(0,0,0,0.03), 0 2px 6px rgba(0,0,0,0.05);
+      margin-bottom: 2rem;
+      transition: 0.2s;
+    }
+    .form-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 1.2rem;
+      margin-bottom: 1.4rem;
+    }
+    .feed-input-card label {
+      display: block;
+      font-size: 0.8rem;
+      font-weight: 600;
+      color: #4b5563;
+      margin-bottom: 0.45rem;
+      letter-spacing: 0.3px;
+    }
+    .feed-input-card input, .feed-input-card select, .feed-input-card textarea {
+      width: 100%;
+      padding: 0.75rem 1rem;
+      border: 1.5px solid #e9eef3;
+      border-radius: 14px;
+      font-size: 0.92rem;
+      color: #1f2937;
+      background: #fcfcfd;
+      transition: 0.2s;
+      outline: none;
+    }
+    .feed-input-card input:focus, .feed-input-card select:focus, .feed-input-card textarea:focus {
+      border-color: #818cf8;
+      background: #fff;
+      box-shadow: 0 0 0 3px rgba(99,102,241,0.1);
+    }
+    .feed-input-card textarea {
+      min-height: 180px;
+      line-height: 1.6;
+      resize: vertical;
+    }
+    .feed-buttons {
+      display: flex;
+      gap: 0.9rem;
+      flex-wrap: wrap;
+      margin-top: 1.2rem;
+    }
+    .btn-analyze {
+      background: linear-gradient(135deg, #6366f1, #9333ea);
+      color: white;
+      border: none;
+      padding: 0.75rem 1.8rem;
+      border-radius: 40px;
+      font-weight: 700;
+      font-size: 0.92rem;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 0.6rem;
+      transition: 0.2s;
+      box-shadow: 0 2px 6px rgba(99,102,241,0.2);
+    }
+    .btn-analyze:hover { opacity: 0.9; transform: scale(0.98);}
+    .btn-load, .btn-clear {
+      background: #f3f4f6;
+      border: 1px solid #e2e8f0;
+      padding: 0.7rem 1.4rem;
+      border-radius: 40px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: 0.2s;
+      font-size: 0.88rem;
+    }
+    .btn-load:hover, .btn-clear:hover { background: #e5e7eb; }
+
+    /* Platform badges */
+    .platform-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.4rem;
+      padding: 0.25rem 0.85rem;
+      border-radius: 999px;
+      font-size: 0.75rem;
+      font-weight: 700;
+    }
+    .plat-instagram { background: linear-gradient(135deg, #f9ce34, #ee2a7b, #6228d7); color: white; }
+    .plat-twitter { background: #000; color: #fff; }
+    .plat-facebook { background: #1877f2; color: #fff;}
+    .plat-youtube { background: #ff0000; color: white;}
+    .plat-tiktok { background: #010101; color: white;}
+    .plat-snapchat { background: #fffc00; color: #000;}
+    .plat-discord { background: #5865f2; color: #fff;}
+    .plat-reddit { background: #ff4500; color: #fff;}
+    .plat-whatsapp { background: #25d366; color: #fff;}
+    .plat-telegram { background: #2ca5e0; color: #fff;}
+
+    /* Feed summary */
+    .feed-summary {
+      background: white;
+      border-radius: 20px;
+      padding: 1rem 1.6rem;
+      margin-bottom: 1.6rem;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 1rem;
+      box-shadow: 0 2px 10px rgba(0,0,0,0.03);
+    }
+    .sum-title {
+      font-weight: 700;
+      color: #1f2937;
+      background: #f9fafb;
+      padding: 0.2rem 0.8rem;
+      border-radius: 40px;
+      font-size: 0.85rem;
+    }
+    .sum-tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.3rem;
+      padding: 0.3rem 1rem;
+      border-radius: 40px;
+      font-weight: 700;
+      font-size: 0.8rem;
+    }
+    .sum-safe { background: #dcfce7; color: #15803d; }
+    .sum-warn { background: #fef9c3; color: #92400e; }
+    .sum-toxic { background: #fee2e2; color: #991b1b; }
+
+    /* Comment cards */
+    .comment-list {
+      display: flex;
+      flex-direction: column;
+      gap: 1rem;
+    }
+    .comment-card {
+      background: #fff;
+      border-radius: 20px;
+      padding: 1.1rem 1.4rem;
+      border-left: 5px solid transparent;
+      transition: all 0.2s;
+      box-shadow: 0 1px 4px rgba(0,0,0,0.04);
+    }
+    .comment-card.card-safe { border-left-color: #22c55e; }
+    .comment-card.card-warn { border-left-color: #f59e0b; }
+    .comment-card.card-toxic { border-left-color: #ef4444; }
+    .comment-header {
+      display: flex;
+      align-items: center;
+      gap: 0.8rem;
+      margin-bottom: 0.6rem;
+      flex-wrap: wrap;
+    }
+    .avatar {
+      width: 38px;
+      height: 38px;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 800;
+      color: white;
+      flex-shrink: 0;
+      font-size: 1rem;
+      background: #818cf8;
+    }
+    .comment-meta {
+      flex: 1;
+    }
+    .username {
+      font-weight: 800;
+      font-size: 0.9rem;
+    }
+    .time {
+      font-size: 0.7rem;
+      color: #9ca3af;
+      margin-left: 0.3rem;
+    }
+    .comment-text {
+      font-size: 0.92rem;
+      color: #2d3a4b;
+      line-height: 1.5;
+      margin: 0.4rem 0 0.6rem 0;
+      word-break: break-word;
+    }
+    .comment-result {
+      display: flex;
+      align-items: center;
+      gap: 0.8rem;
+      margin-top: 0.8rem;
+      flex-wrap: wrap;
+    }
+    .result-label {
+      font-size: 0.75rem;
+      font-weight: 800;
+      padding: 0.2rem 0.8rem;
+      border-radius: 30px;
+    }
+    .rl-safe { background: #dcfce7; color: #15803d; }
+    .rl-warn { background: #fef9c3; color: #92400e; }
+    .rl-toxic { background: #fee2e2; color: #991b1b; }
+    .score-track {
+      flex: 1;
+      max-width: 200px;
+      height: 6px;
+      background: #f1f5f9;
+      border-radius: 10px;
+      overflow: hidden;
+    }
+    .score-fill-c {
+      height: 100%;
+      border-radius: 10px;
+      width: 0%;
+      transition: width 0.4s ease;
+    }
+    .fill-safe { background: #22c55e; }
+    .fill-warn { background: #f59e0b; }
+    .fill-toxic { background: #ef4444; }
+    .score-pct {
+      font-size: 0.8rem;
+      font-weight: 800;
+      min-width: 45px;
+    }
+    .comment-actions {
+      margin-top: 0.9rem;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.6rem;
+    }
+    .action-btn {
+      border: none;
+      background: white;
+      font-size: 0.75rem;
+      font-weight: 700;
+      padding: 0.35rem 1rem;
+      border-radius: 40px;
+      cursor: pointer;
+      transition: 0.15s;
+      box-shadow: 0 1px 2px rgba(0,0,0,0.05);
+      display: inline-flex;
+      align-items: center;
+      gap: 0.4rem;
+    }
+    .btn-approve { background: #dcfce7; color: #15803d; border: 1px solid #bbf7d0; }
+    .btn-sendwarn { background: #fef9c3; color: #b45309; border: 1px solid #fde68a; }
+    .btn-block-c { background: #fee2e2; color: #b91c1c; border: 1px solid #fecaca; }
+    .btn-monitor { background: #eef2ff; color: #4338ca; border: 1px solid #c7d2fe; }
+    .action-btn:hover { filter: brightness(0.95); transform: translateY(-1px); }
+
+    /* Select icon wrapper */
+    .select-wrap {
+      position: relative;
+    }
+    .select-icon {
+      position: absolute;
+      left: 12px;
+      top: 50%;
+      transform: translateY(-50%);
+      font-size: 1rem;
+      pointer-events: none;
+    }
+    .select-wrap select {
+      padding-left: 2.3rem;
+    }
+    .toast-msg {
+      position: fixed;
+      bottom: 20px;
+      right: 20px;
+      background: #1f2937;
+      color: white;
+      padding: 0.7rem 1.4rem;
+      border-radius: 40px;
+      font-size: 0.85rem;
+      z-index: 1000;
+      box-shadow: 0 8px 20px rgba(0,0,0,0.2);
+      backdrop-filter: blur(4px);
+      font-weight: 500;
+      transition: 0.2s;
+    }
+  </style>
+</head>
+<body>
+
+<nav class="navbar">
+  <div class="logo">🛡️ CyberShield</div>
+  <div class="hamburger" id="hamburgerBtn">
+    <span></span><span></span><span></span>
+  </div>
+  <ul class="nav-links" id="navLinks">
+    <li><a href="index.html">Home</a></li>
+    <li><a href="detect.html">Detect</a></li>
+    <li><a href="social.html" class="active">Social Feed</a></li>
+    <li><a href="history.html">History</a></li>
+    <li><a href="report.html">Reports</a></li>
+    <li><a href="profile.html">Profile</a></li>
+    <li><a href="#" id="logoutBtn">Logout</a></li>
+  </ul>
+</nav>
+
+<div class="feed-page-wrapper">
+  <div class="feed-title">
+    <i class="fas fa-hashtag" style="color:#a855f7"></i> Social Media Feed Analyzer
+  </div>
+  <div class="feed-subtitle">Simulate analysis of comments & profiles • AI-powered toxicity scoring (local + API ready)</div>
+
+  <!-- Input Card -->
+  <div class="feed-input-card">
+    <div class="form-row">
+      <div>
+        <label><i class="far fa-user"></i> Simulated Username</label>
+        <input type="text" id="simUsername" placeholder="@creative_mind" value="@cyber_guardian" />
+      </div>
+      <div>
+        <label><i class="fas fa-globe"></i> Platform</label>
+        <div class="select-wrap">
+          <span class="select-icon" id="platformIcon">📷</span>
+          <select id="platformSelect">
+            <option value="instagram" data-icon="📷">Instagram</option>
+            <option value="twitter" data-icon="𝕏" selected>Twitter / X</option>
+            <option value="facebook" data-icon="📘">Facebook</option>
+            <option value="youtube" data-icon="▶️">YouTube</option>
+            <option value="tiktok" data-icon="🎵">TikTok</option>
+            <option value="snapchat" data-icon="👻">Snapchat</option>
+            <option value="discord" data-icon="💬">Discord</option>
+            <option value="reddit" data-icon="🤖">Reddit</option>
+            <option value="whatsapp" data-icon="💚">WhatsApp</option>
+            <option value="telegram" data-icon="✈️">Telegram</option>
+          </select>
+        </div>
+      </div>
+    </div>
+    <div>
+      <label><i class="far fa-comments"></i> Comments (one per line)</label>
+      <textarea id="commentsInput" placeholder="Paste each comment on a new line..."></textarea>
+    </div>
+    <div class="feed-buttons">
+      <button class="btn-analyze" id="analyzeBtn">
+        <i class="fas fa-chart-line"></i> Analyze Feed
+      </button>
+      <button class="btn-load" id="loadSamplesBtn">
+        <i class="fas fa-copy"></i> Load Sample Comments
+      </button>
+      <button class="btn-clear" id="clearBtn">
+        <i class="fas fa-trash-alt"></i> Clear
+      </button>
+    </div>
+  </div>
+
+  <!-- Results container -->
+  <div id="feedResults" style="display:none;">
+    <div class="feed-summary" id="feedSummary"></div>
+    <div class="comment-list" id="commentList"></div>
+  </div>
+</div>
+
+<script src="js/common.js"></script>
+<script>
+  // ------------------------------------------------
+  // Integrate with real backend using common.js
+  // ------------------------------------------------
+
+  // Check auth and handle navbar logout
+  const session = getSession();
+  if (session) {
+    document.getElementById("logoutBtn").addEventListener("click", (e) => {
+      e.preventDefault();
+      logout();
+    });
+  } else {
+    // If not logged in, maybe allow guest usage or prompt login
+    document.getElementById("logoutBtn").textContent = "Login";
+    document.getElementById("logoutBtn").href = "login.html";
+  }
+
+  // Enhanced keyword score (toxicity & warning) as fallback
+  const TOXIC_SET = new Set([
+    "idiot","stupid","ugly","hate","kill","garbage","worthless","die","shut up","loser",
+    "pathetic","dumb","freak","disgusting","moron","hell","regret","piece of garbage",
+    "make your life hell","nobody asked","no friends","kys","end yourself","fat","dumbass"
+  ]);
+  const WARN_SET = new Set([
+    "disagree","rude","opinion","annoying","boring","whatever","don't care",
+    "nobody likes","going to regret","wonder","silly","dummy","meh",
+    "not cool","stop","fool"
+  ]);
+
+  function localScore(text) {
+    const lower = text.toLowerCase();
+    let toxicity = 0;
+    let warning = 0;
+    for (let kw of TOXIC_SET) {
+      if (lower.includes(kw)) toxicity += 0.22;
+    }
+    for (let kw of WARN_SET) {
+      if (lower.includes(kw)) warning += 0.09;
+    }
+    let total = Math.min(toxicity + warning, 0.99);
+    let toxicWordCount = 0;
+    for (let kw of TOXIC_SET) if (lower.includes(kw)) toxicWordCount++;
+    if (toxicWordCount >= 2) total = Math.min(total + 0.12, 0.98);
+    return total;
+  }
+
+  async function scoreComment(text) {
+    try {
+      const user = getSession();
+      const userId = user ? user.id : "guest_user";
+      const result = await api("/predict", {
+        method: "POST",
+        body: JSON.stringify({ user_id: userId, message: text, model: "bert" })
+      });
+      return result.toxicity_score;
+    } catch (err) {
+      console.warn("Backend prediction failed, falling back to local score", err);
+      return localScore(text);
+    }
+  }
+
+  // Platform metadata
+  const PLATFORM_META = {
+    instagram: { label: "Instagram", icon: "📷", cls: "plat-instagram" },
+    twitter:   { label: "Twitter / X", icon: "𝕏", cls: "plat-twitter" },
+    facebook:  { label: "Facebook", icon: "📘", cls: "plat-facebook" },
+    youtube:   { label: "YouTube", icon: "▶️", cls: "plat-youtube" },
+    tiktok:    { label: "TikTok", icon: "🎵", cls: "plat-tiktok" },
+    snapchat:  { label: "Snapchat", icon: "👻", cls: "plat-snapchat" },
+    discord:   { label: "Discord", icon: "💬", cls: "plat-discord" },
+    reddit:    { label: "Reddit", icon: "🤖", cls: "plat-reddit" },
+    whatsapp:  { label: "WhatsApp", icon: "💚", cls: "plat-whatsapp" },
+    telegram:  { label: "Telegram", icon: "✈️", cls: "plat-telegram" },
+  };
+
+  const SAMPLE_COMMENTS = [
+    "You're such a talented artist, I love your work!",
+    "Nobody asked for your opinion, shut up you idiot",
+    "I don't really agree with what you posted here",
+    "Kill yourself you worthless piece of garbage",
+    "Amazing photo! Where was this taken?",
+    "You're so ugly, no wonder you have no friends",
+    "I think your perspective is interesting though different",
+    "You're going to regret posting this. I'll make your life hell",
+    "Great job on the project! Very impressive",
+    "Everyone hates you and you know it",
+    "This is just the worst take today, pls stop",
+    "Love the vibe, keep posting!"
+  ];
+
+  function updatePlatformIcon() {
+    const select = document.getElementById("platformSelect");
+    const selectedOption = select.options[select.selectedIndex];
+    const icon = selectedOption.dataset.icon || "📱";
+    document.getElementById("platformIcon").textContent = icon;
+  }
+
+  function loadSamples() {
+    document.getElementById("commentsInput").value = SAMPLE_COMMENTS.join("\n");
+    showToast("📋 Sample comments loaded!");
+  }
+
+  function clearAll() {
+    document.getElementById("commentsInput").value = "";
+    document.getElementById("simUsername").value = "@cyber_guardian";
+    document.getElementById("feedResults").style.display = "none";
+    showToast("Cleared all fields");
+  }
+
+  function showToast(msg) {
+    const existing = document.querySelector(".toast-msg");
+    if(existing) existing.remove();
+    const toast = document.createElement("div");
+    toast.className = "toast-msg";
+    toast.innerHTML = `<i class="fas fa-bell"></i> ${msg}`;
+    document.body.appendChild(toast);
+    setTimeout(() => toast.remove(), 2500);
+  }
+
+  // Action handlers
+  function sendWarning(index) {
+    const card = document.getElementById(`card-${index}`);
+    if (card) card.style.opacity = "0.7";
+    showToast(`⚠️ Warning sent to user_${String(index).padStart(3,"0")}`);
+  }
+  function blockUser(index) {
+    const card = document.getElementById(`card-${index}`);
+    if (card) {
+      card.style.opacity = "0.5";
+      card.style.textDecoration = "line-through";
+    }
+    showToast(`🚫 User blocked & reported`);
+  }
+  function monitorUser(index) {
+    showToast(`📌 User_${String(index).padStart(3,"0")} added to monitoring list`);
+  }
+
+  function escHtml(str) {
+    return str.replace(/[&<>]/g, function(m) {
+      if (m === '&') return '&amp;';
+      if (m === '<') return '&lt;';
+      if (m === '>') return '&gt;';
+      return m;
+    }).replace(/[\uD800-\uDBFF][\uDC00-\uDFFF]/g, function(c) {
+      return c;
+    });
+  }
+
+  async function analyzeFeed() {
+    const raw = document.getElementById("commentsInput").value.trim();
+    const username = document.getElementById("simUsername").value.trim() || "@anonymous";
+    const platform = document.getElementById("platformSelect").value;
+
+    if (!raw) {
+      showToast("❌ Please enter at least one comment.");
+      return;
+    }
+    const commentsArray = raw.split("\n").map(l => l.trim()).filter(Boolean);
+    if (commentsArray.length === 0) {
+      showToast("No valid comments found.");
+      return;
+    }
+
+    const analyzeBtn = document.getElementById("analyzeBtn");
+    const originalText = analyzeBtn.innerHTML;
+    analyzeBtn.disabled = true;
+    analyzeBtn.innerHTML = '<i class="fas fa-spinner fa-pulse"></i> Analyzing...';
+
+    const results = [];
+    for (const text of commentsArray) {
+      const score = await scoreComment(text);
+      let label, action;
+      if (score < 0.3) { label = "Safe"; action = "Approved"; }
+      else if (score <= 0.7) { label = "Warn"; action = "Warning"; }
+      else { label = "Toxic"; action = "Blocked"; }
+      results.push({ text, score, label, action });
+    }
+
+    renderFeedResults(username, platform, results);
+    analyzeBtn.disabled = false;
+    analyzeBtn.innerHTML = originalText;
+  }
+
+  function renderFeedResults(username, platform, results) {
+    const safeCount = results.filter(r => r.label === "Safe").length;
+    const warnCount = results.filter(r => r.label === "Warn").length;
+    const toxicCount = results.filter(r => r.label === "Toxic").length;
+    const pm = PLATFORM_META[platform] || PLATFORM_META.twitter;
+
+    const summaryHtml = `
+      <div class="sum-title">
+        <i class="fas fa-chart-simple"></i> ${escHtml(username)} on 
+        <span class="platform-badge ${pm.cls}">${pm.icon} ${pm.label}</span>
+      </div>
+      <span class="sum-tag sum-safe"><i class="fas fa-check-circle"></i> SAFE: ${safeCount}</span>
+      <span class="sum-tag sum-warn"><i class="fas fa-exclamation-triangle"></i> WARNING: ${warnCount}</span>
+      <span class="sum-tag sum-toxic"><i class="fas fa-skull-crossbones"></i> TOXIC: ${toxicCount}</span>
+    `;
+    document.getElementById("feedSummary").innerHTML = summaryHtml;
+
+    const AVATAR_COLORS = ["#6366f1","#a855f7","#ec4899","#f59e0b","#10b981","#3b82f6","#ef4444","#8b5cf6","#06b6d4","#f97316"];
+    const commentItems = results.map((r, idx) => {
+      const initial = String.fromCharCode(65 + (idx % 26));
+      const avatarColor = AVATAR_COLORS[idx % AVATAR_COLORS.length];
+      const cardCls = r.label === "Safe" ? "card-safe" : r.label === "Warn" ? "card-warn" : "card-toxic";
+      const labelCls = r.label === "Safe" ? "rl-safe" : r.label === "Warn" ? "rl-warn" : "rl-toxic";
+      const fillCls = r.label === "Safe" ? "fill-safe" : r.label === "Warn" ? "fill-warn" : "fill-toxic";
+      const scoreCls = r.label === "Safe" ? "score-safe" : r.label === "Warn" ? "score-warn" : "score-toxic";
+      const pct = Math.min(99, Math.round(r.score * 100));
+      const labelIcon = r.label === "Safe" ? "✅" : r.label === "Warn" ? "⚠️" : "🚫";
+
+      let actionButtons = '';
+      if (r.label === "Safe") {
+        actionButtons = `<button class="action-btn btn-approve" data-action="approve" data-idx="${idx}"><i class="fas fa-thumbs-up"></i> Approve</button>`;
+      } else {
+        actionButtons = `<button class="action-btn btn-sendwarn" data-action="warn" data-idx="${idx}"><i class="fas fa-bell"></i> Send Warning</button>
+                         <button class="action-btn btn-monitor" data-action="monitor" data-idx="${idx}"><i class="fas fa-eye"></i> Monitor</button>`;
+        if (r.label === "Toxic") {
+          actionButtons += `<button class="action-btn btn-block-c" data-action="block" data-idx="${idx}"><i class="fas fa-ban"></i> Block</button>`;
+        }
+      }
+
+      return `
+        <div class="comment-card ${cardCls}" id="card-${idx}">
+          <div class="comment-header">
+            <div class="avatar" style="background:${avatarColor}">${initial}</div>
+            <div class="comment-meta">
+              <span class="username">@user_${String(idx).padStart(3,"0")}</span>
+              <span class="time">· just now</span>
+            </div>
+            <div style="margin-left:auto; font-size:0.8rem; font-weight:800;" class="${scoreCls}">
+              ${labelIcon} ${r.label.toUpperCase()} ${pct}%
+            </div>
+          </div>
+          <div class="comment-text">${escHtml(r.text)}</div>
+          <div class="comment-result">
+            <span class="result-label ${labelCls}">${r.label}</span>
+            <div class="score-track"><div class="score-fill-c ${fillCls}" style="width:${pct}%"></div></div>
+            <span class="score-pct ${scoreCls}">${pct}% toxic</span>
+          </div>
+          <div class="comment-actions">${actionButtons}</div>
+        </div>
+      `;
+    }).join("");
+
+    const listContainer = document.getElementById("commentList");
+    listContainer.innerHTML = commentItems;
+    document.getElementById("feedResults").style.display = "block";
+    document.getElementById("feedResults").scrollIntoView({ behavior: "smooth", block: "start" });
+
+    // Attach event listeners for dynamic buttons
+    document.querySelectorAll('.action-btn[data-action="approve"]').forEach(btn => {
+      btn.addEventListener('click', (e) => { showToast("✅ Comment approved"); });
+    });
+    document.querySelectorAll('.action-btn[data-action="warn"]').forEach(btn => {
+      const idx = btn.dataset.idx;
+      btn.addEventListener('click', () => sendWarning(parseInt(idx)));
+    });
+  }
+
+  // Bind main buttons
+  document.getElementById("analyzeBtn").addEventListener("click", analyzeFeed);
+  document.getElementById("loadSamplesBtn").addEventListener("click", loadSamples);
+  document.getElementById("clearBtn").addEventListener("click", clearAll);
+  document.getElementById("platformSelect").addEventListener("change", updatePlatformIcon);
+
+  // Hamburger menu
+  document.getElementById("hamburgerBtn").addEventListener("click", () => {
+    document.getElementById("navLinks").classList.toggle("show");
+  });
+</script>
+</body>
+</html>

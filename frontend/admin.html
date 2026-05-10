@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Admin Dashboard - CyberShield</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <header class="site-header">
+    <nav class="nav">
+      <a class="brand" href="admin.html"><span class="brand-mark">CS</span> CyberShield Admin</a>
+      <div class="nav-links">
+        <a href="admin.html">Dashboard</a>
+        <button onclick="logout()">Logout</button>
+      </div>
+    </nav>
+  </header>
+  <main class="page">
+    <section>
+      <h1>Admin Dashboard</h1>
+      <div id="stats" class="stats-grid four"></div>
+    </section>
+    <section class="panel" style="margin-top:16px;">
+      <h2>User Details</h2>
+      <div class="table-wrap"><table><thead><tr><th>Name</th><th>Email</th><th>Created</th></tr></thead><tbody id="usersTable"></tbody></table></div>
+    </section>
+    <section class="panel" style="margin-top:16px;">
+      <h2>What Users Searched / Typed</h2>
+      <div class="table-wrap"><table><thead><tr><th>User ID</th><th>Message</th><th>Prediction</th><th>Action</th><th>Date</th></tr></thead><tbody id="searchTable"></tbody></table></div>
+    </section>
+    <section class="panel" style="margin-top:16px;">
+      <h2>Recent Activity Logs</h2>
+      <div class="table-wrap"><table><thead><tr><th>User ID</th><th>Activity</th><th>Role</th><th>Date</th></tr></thead><tbody id="activityTable"></tbody></table></div>
+    </section>
+    <section class="panel" style="margin-top:16px;">
+      <h2>Detection Statistics and Model Performance</h2>
+      <p class="notice">Best Algorithm: <strong id="bestAlgorithm"></strong></p>
+      <div class="table-wrap"><table><thead><tr><th>Algorithm</th><th>Accuracy</th><th>Precision</th><th>Recall</th><th>F1 Score</th></tr></thead><tbody id="modelTable"></tbody></table></div>
+    </section>
+  </main>
+  <script src="js/common.js"></script>
+  <script src="js/admin.js"></script>
+</body>
+</html>

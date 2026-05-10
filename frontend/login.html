@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Login - CyberShield</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <header class="site-header">
+    <nav class="nav">
+      <a class="brand" href="index.html"><span class="brand-mark">CS</span> CyberShield</a>
+      <div class="nav-links">
+        <a href="index.html">Home</a>
+        <a href="about.html">About</a>
+        <a href="signup.html">Signup</a>
+      </div>
+    </nav>
+  </header>
+  <main class="page two-col">
+    <section class="panel">
+      <h1>Login</h1>
+      <p>Choose the correct role. User login opens the detection dashboard, and admin login opens the admin dashboard directly.</p>
+      <form id="loginForm" class="form">
+        <input id="role" name="role" type="hidden" value="user">
+        <div class="role-options">
+          <button type="button" class="btn" data-role="user">Login as User</button>
+          <button type="button" class="btn secondary" data-role="admin">Login as Admin</button>
+        </div>
+        <label>Email <input name="email" type="email" required placeholder="you@example.com"></label>
+        <label>Password <input name="password" type="password" required placeholder="Enter password"></label>
+        <button class="btn" type="submit">Login</button>
+      </form>
+    </section>
+    <aside class="panel">
+      <h2>Demo Admin</h2>
+      <p>Email: admin@cybershield.com</p>
+      <p>Password: admin123</p>
+      <p>Create a user from the signup page for user dashboard testing.</p>
+    </aside>
+  </main>
+  <script src="js/common.js"></script>
+  <script src="js/auth.js"></script>
+</body>
+</html>

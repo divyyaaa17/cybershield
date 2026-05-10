@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Reports - CyberShield</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <header class="site-header">
+    <nav class="nav">
+      <a class="brand" href="detect.html"><span class="brand-mark">CS</span> CyberShield</a>
+      <div class="nav-links">
+        <a href="detect.html">Detection</a>
+        <a href="history.html">History</a>
+        <a href="social.html">Social Feed</a>
+        <a href="report.html">Reports</a>
+        <a href="profile.html">Profile</a>
+        <button onclick="logout()">Logout</button>
+      </div>
+    </nav>
+  </header>
+  <main class="page two-col">
+    <section class="panel">
+      <h1>Generate Report</h1>
+      <form id="reportForm" class="form">
+        <label>Select Detection Record
+          <select id="historySelect"></select>
+        </label>
+        <button class="btn" type="submit">Generate Report</button>
+        <button id="downloadReport" class="btn secondary" type="button">Download Report</button>
+      </form>
+    </section>
+    <aside id="reportBox" class="panel result"></aside>
+  </main>
+  <script src="js/common.js"></script>
+  <script src="js/report.js"></script>
+</body>
+</html>

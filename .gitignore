@@ -1,0 +1,59 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+.Python
+*.egg
+*.egg-info/
+dist/
+build/
+.eggs/
+*.so
+.env
+.venv
+venv/
+env/
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Logs
+*.log
+*.err.log
+*.out.log
+
+# ML Models (too large for GitHub)
+backend/models/*.pkl
+backend/models/*.joblib
+backend/models/*.pt
+backend/models/*.bin
+backend/models/*.h5
+
+# Large datasets
+labeled_data.csv
+dataset/
+*.csv
+
+# Node.js
+frontend/node_modules/
+frontend/node_modules_broken/
+frontend/build/
+frontend/.cache/
+npm-debug.log*
+
+# OS
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# VSCode
+.vscode/settings.json
+.vscode/launch.json
+
+# Database files (auto-generated at runtime)
+backend/database/*.json
+
+# Temp
+*.tmp
+*.bak
