@@ -56,7 +56,7 @@ def check_message(text: str) -> dict:
             MODERATION_API_URL,
             json={"text": text},
             headers={"x-api-key": MODERATION_API_KEY},
-            timeout=5,
+            timeout=20,
         )
         resp.raise_for_status()
         return resp.json()
