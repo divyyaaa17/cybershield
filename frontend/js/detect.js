@@ -1,58 +1,22 @@
-const session = requireRole("user");
-const detectForm = document.querySelector("#detectForm");
-const resultBox = document.querySelector("#resultBox");
-const modelTable = document.querySelector("#modelTable");
-
-async function loadModelComparison() {
+const session = requireRole("user"), detForm = document.querySelector("#detectForm"), resBox = document.querySelector("#resultBox"), mTable = document.querySelector("#modelTable");
+async function loadModels() {
   try {
-    const data = await api("/models/comparison");
-    modelTable.innerHTML = data.comparison.map((row) => `
-      <tr>
-        <td>${row.algorithm}</td>
-        <td>${(row.accuracy * 100).toFixed(1)}%</td>
-        <td>${(row.precision * 100).toFixed(1)}%</td>
-        <td>${(row.recall * 100).toFixed(1)}%</td>
-        <td>${(row.f1_score * 100).toFixed(1)}%</td>
-      </tr>
-    `).join("");
-    document.querySelector("#bestModel").textContent = `${data.best_algorithm}. ${data.explanation}`;
-  } catch (error) {
-    toast(error.message);
-  }
+    const d = await api("/models/comparison");
+    mTable.innerHTML = d.comparison.map(r => `<tr><td>${r.algorithm}</td><td>${(r.accuracy * 100).toFixed(1)}%</td><td>${(r.precision * 100).toFixed(1)}%</td><td>${(r.recall * 100).toFixed(1)}%</td><td>${(r.f1_score * 100).toFixed(1)}%</td></tr>`).join("");
+    document.querySelector("#bestModel").textContent = `${d.best_algorithm}. ${d.explanation}`;
+  } catch (err) { toast(err.message); }
 }
-
-detectForm.addEventListener("submit", async (event) => {
-  event.preventDefault();
-  const message = document.querySelector("#message").value.trim();
-  const model = document.querySelector("#model").value;
-  if (!message) {
-    toast("Please enter a message.");
-    return;
-  }
+if (detForm) detForm.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const msg = document.querySelector("#message").value.trim(), model = document.querySelector("#model").value;
+  if (!msg) return toast("Please enter a message.");
   try {
-    const data = await api("/predict", {
-      method: "POST",
-      body: JSON.stringify({ user_id: session.id, message, model }),
-    });
-    const cls = actionClass(data.action);
-    resultBox.className = `panel result show ${cls}`;
-    resultBox.innerHTML = `
-      <h3>${data.prediction} Message</h3>
-      <p><strong>Toxicity Score:</strong> ${data.score_percent}%</p>
-      <p><strong>Action Taken:</strong> ${data.action}</p>
-      <div class="progress"><span style="width:${data.score_percent}%; background:var(--${cls === "block" ? "danger" : cls});"></span></div>
-      <p><strong>Best Algorithm:</strong> ${data.best_algorithm}</p>
-      <p>${data.explanation}</p>
-    `;
-    if (data.action === "Warn") {
-      alert("Warning: This message may be harmful. Please reconsider.");
-    }
-    if (data.action === "Block") {
-      alert("Message blocked due to harmful content.");
-    }
-  } catch (error) {
-    toast(error.message);
-  }
+    const d = await api("/predict", { method: "POST", body: JSON.stringify({ user_id: session.id, message: msg, model }) });
+    const cls = actionClass(d.action);
+    resBox.className = `panel result show ${cls}`;
+    resBox.innerHTML = `<h3>${d.prediction} Message</h3><p><strong>Toxicity Score:</strong> ${d.score_percent}%</p><p><strong>Action Taken:</strong> ${d.action}</p><div class="progress"><span style="width:${d.score_percent}%; background:var(--${cls === "block" ? "danger" : cls});"></span></div><p><strong>Best Algorithm:</strong> ${d.best_algorithm}</p><p>${d.explanation}</p>`;
+    if (d.action === "Warn") alert("Warning: This message may be harmful. Please reconsider.");
+    if (d.action === "Block") alert("Message blocked due to harmful content.");
+  } catch (err) { toast(err.message); }
 });
-
-loadModelComparison();
+loadModels();

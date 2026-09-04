@@ -1,30 +1,19 @@
 requireRole("admin");
-
-async function loadAdminDashboard() {
+async function loadDashboard() {
   try {
-    const data = await api("/admin/dashboard");
+    const d = await api("/admin/dashboard");
     document.querySelector("#stats").innerHTML = `
-      <div class="card"><p>Total Users Logged In</p><div class="metric">${data.users_logged_in}</div></div>
-      <div class="card"><p>User Accounts</p><div class="metric">${data.total_users}</div></div>
-      <div class="card"><p>Toxic Messages</p><div class="metric">${data.toxic_messages_detected}</div></div>
-      <div class="card"><p>Total Detections</p><div class="metric">${data.detection_statistics.total}</div></div>
+      <div class="card"><p>Total Users Logged In</p><div class="metric">${d.users_logged_in}</div></div>
+      <div class="card"><p>User Accounts</p><div class="metric">${d.total_users}</div></div>
+      <div class="card"><p>Toxic Messages</p><div class="metric">${d.toxic_messages_detected}</div></div>
+      <div class="card"><p>Total Detections</p><div class="metric">${d.detection_statistics.total}</div></div>
     `;
-    document.querySelector("#usersTable").innerHTML = data.users.map((user) => `
-      <tr><td>${user.name}</td><td>${user.email}</td><td>${formatDate(user.created_at)}</td></tr>
-    `).join("") || `<tr><td colspan="3">No users yet.</td></tr>`;
-    document.querySelector("#searchTable").innerHTML = data.user_searches.map((row) => `
-      <tr><td>${row.user_id}</td><td>${row.message}</td><td>${row.prediction}</td><td>${row.action}</td><td>${formatDate(row.created_at)}</td></tr>
-    `).join("") || `<tr><td colspan="5">No searches yet.</td></tr>`;
-    document.querySelector("#activityTable").innerHTML = data.recent_activity.map((row) => `
-      <tr><td>${row.user_id}</td><td>${row.activity}</td><td>${row.role || "user"}</td><td>${formatDate(row.created_at)}</td></tr>
-    `).join("") || `<tr><td colspan="4">No activity yet.</td></tr>`;
-    document.querySelector("#modelTable").innerHTML = data.model_comparison.map((row) => `
-      <tr><td>${row.algorithm}</td><td>${row.accuracy}</td><td>${row.precision}</td><td>${row.recall}</td><td>${row.f1_score}</td></tr>
-    `).join("");
-    document.querySelector("#bestAlgorithm").textContent = data.best_algorithm;
-  } catch (error) {
-    toast(error.message);
-  }
+    const setHtml = (sel, arr, fn, empty) => document.querySelector(sel).innerHTML = arr.map(fn).join("") || empty;
+    setHtml("#usersTable", d.users, u => `<tr><td>${u.name}</td><td>${u.email}</td><td>${formatDate(u.created_at)}</td></tr>`, `<tr><td colspan="3">No users yet.</td></tr>`);
+    setHtml("#searchTable", d.user_searches, r => `<tr><td>${r.user_id}</td><td>${r.message}</td><td>${r.prediction}</td><td>${r.action}</td><td>${formatDate(r.created_at)}</td></tr>`, `<tr><td colspan="5">No searches yet.</td></tr>`);
+    setHtml("#activityTable", d.recent_activity, r => `<tr><td>${r.user_id}</td><td>${r.activity}</td><td>${r.role || "user"}</td><td>${formatDate(r.created_at)}</td></tr>`, `<tr><td colspan="4">No activity yet.</td></tr>`);
+    setHtml("#modelTable", d.model_comparison, r => `<tr><td>${r.algorithm}</td><td>${r.accuracy}</td><td>${r.precision}</td><td>${r.recall}</td><td>${r.f1_score}</td></tr>`, "");
+    document.querySelector("#bestAlgorithm").textContent = d.best_algorithm;
+  } catch (err) { toast(err.message); }
 }
-
-loadAdminDashboard();
+loadDashboard();

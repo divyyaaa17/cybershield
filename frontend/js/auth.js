@@ -1,42 +1,20 @@
-const roleButtons = document.querySelectorAll("[data-role]");
-const roleInput = document.querySelector("#role");
+const roleBtns = document.querySelectorAll("[data-role]"), roleIn = document.querySelector("#role");
+roleBtns.forEach(b => b.addEventListener("click", () => {
+  roleIn.value = b.dataset.role;
+  roleBtns.forEach(btn => btn.classList.remove("btn"));
+  b.classList.add("btn");
+}));
 
-roleButtons.forEach((button) => {
-  button.addEventListener("click", () => {
-    roleInput.value = button.dataset.role;
-    roleButtons.forEach((item) => item.classList.remove("btn"));
-    button.classList.add("btn");
-  });
-});
-
-const loginForm = document.querySelector("#loginForm");
-if (loginForm) {
-  loginForm.addEventListener("submit", async (event) => {
-    event.preventDefault();
-    const body = Object.fromEntries(new FormData(loginForm).entries());
+const handleAuth = (formId, path, msg) => {
+  const f = document.querySelector(formId);
+  if (f) f.addEventListener("submit", async (e) => {
+    e.preventDefault();
     try {
-      const data = await api("/auth/login", { method: "POST", body: JSON.stringify(body) });
-      setSession(data.account);
-      toast("Login successful");
-      window.location.href = data.account.role === "admin" ? "admin.html" : "detect.html";
-    } catch (error) {
-      toast(error.message);
-    }
+      const d = await api(path, { method: "POST", body: JSON.stringify(Object.fromEntries(new FormData(f).entries())) });
+      setSession(d.account); toast(msg);
+      window.location.href = d.account.role === "admin" ? "admin.html" : "detect.html";
+    } catch (err) { toast(err.message); }
   });
-}
-
-const signupForm = document.querySelector("#signupForm");
-if (signupForm) {
-  signupForm.addEventListener("submit", async (event) => {
-    event.preventDefault();
-    const body = Object.fromEntries(new FormData(signupForm).entries());
-    try {
-      const data = await api("/auth/signup", { method: "POST", body: JSON.stringify(body) });
-      setSession(data.account);
-      toast("Signup successful");
-      window.location.href = data.account.role === "admin" ? "admin.html" : "detect.html";
-    } catch (error) {
-      toast(error.message);
-    }
-  });
-}
+};
+handleAuth("#loginForm", "/auth/login", "Login successful");
+handleAuth("#signupForm", "/auth/signup", "Signup successful");

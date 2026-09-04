@@ -3,6 +3,8 @@ import numpy as np
 import re
 import string
 import warnings
+from pathlib import Path
+
 
 warnings.filterwarnings('ignore')
 
@@ -42,13 +44,15 @@ def clean_text(text):
 
 
 # ✅ CHANGE THIS PATH
-df = pd.read_csv(r"C:\Users\HP\OneDrive\Desktop\final project\labeled_data.csv")
+df = pd.read_csv(Path(__file__).resolve().parents[1] / "dataset" / "labeled_data.csv")
 
 df['label'] = df['class'].apply(lambda c: 1 if int(c) in [0, 1] else 0)
 
 df['clean'] = df['tweet'].apply(clean_text)
 
 df = df[df['clean'].str.strip() != ''].reset_index(drop=True)
+df = df.sample(min(len(df), 2000), random_state=42).reset_index(drop=True)
+
 
 X_train, X_test, y_train, y_test = train_test_split(
     df['clean'].values,
